@@ -82,6 +82,19 @@ class Engine:
                 )
                 result.finished_at = now
                 return result
+            except Exception as e:  # safety net: a hostile server must not crash us
+                now = datetime.now(UTC)
+                result.check_results.append(
+                    CheckResult(
+                        check_id="engine.connect",
+                        target=target.name,
+                        started_at=now,
+                        finished_at=now,
+                        error=f"enumeration failed ({type(e).__name__}): {e}",
+                    )
+                )
+                result.finished_at = now
+                return result
 
             if not target.authorized and any(c.active for c in self.checks):
                 log.warning(

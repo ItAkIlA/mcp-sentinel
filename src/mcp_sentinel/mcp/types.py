@@ -4,7 +4,22 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+
+def _coerce_str(v: Any) -> str:
+    """Tolerate ``None``/non-string metadata from untrusted servers."""
+    if v is None:
+        return ""
+    return v if isinstance(v, str) else str(v)
+
+
+def _coerce_dict(v: Any) -> dict[str, Any]:
+    return v if isinstance(v, dict) else {}
+
+
+def _coerce_list(v: Any) -> list[Any]:
+    return v if isinstance(v, list) else []
 
 
 class ServerInfo(BaseModel):
@@ -21,6 +36,12 @@ class Tool(BaseModel):
     input_schema: dict[str, Any] = Field(default_factory=dict, alias="inputSchema")
 
     model_config = {"populate_by_name": True}
+
+    # A malicious/broken server may send null or wrongly-typed metadata.
+    # Coerce rather than reject so enumeration (and detection) still proceeds;
+    # malformed metadata is a signal, not a reason to crash the scan.
+    _c_desc = field_validator("description", mode="before")(_coerce_str)
+    _c_schema = field_validator("input_schema", mode="before")(_coerce_dict)
 
     @property
     def text_parameters(self) -> list[str]:
@@ -45,11 +66,18 @@ class Resource(BaseModel):
 
     model_config = {"populate_by_name": True}
 
+    _c_name = field_validator("name", mode="before")(_coerce_str)
+    _c_desc = field_validator("description", mode="before")(_coerce_str)
+    _c_mime = field_validator("mime_type", mode="before")(_coerce_str)
+
 
 class Prompt(BaseModel):
     name: str
     description: str = ""
     arguments: list[dict[str, Any]] = Field(default_factory=list)
+
+    _c_desc = field_validator("description", mode="before")(_coerce_str)
+    _c_args = field_validator("arguments", mode="before")(_coerce_list)
 
 
 class MCPError(Exception):

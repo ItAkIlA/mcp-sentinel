@@ -20,6 +20,8 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+from pydantic import BaseModel
+
 from mcp_sentinel.logging import get_logger
 from mcp_sentinel.mcp.types import MCPError, Prompt, Resource, ServerInfo, Tool
 
@@ -27,6 +29,25 @@ log = get_logger("mcp.client")
 
 PROTOCOL_VERSION = "2025-06-18"
 _CLIENT_INFO = {"name": "mcp-sentinel", "version": "0.1.0"}
+
+
+def _parse_items(items: Any, model: type[BaseModel]) -> list[Any]:
+    """Validate a list of protocol objects, skipping any malformed entry.
+
+    A hostile or buggy server may return items with missing/wrong-typed
+    fields. Rather than abort enumeration (and the whole scan), skip the bad
+    entries and keep the rest, so the scanner stays usable against exactly the
+    untrusted servers it is meant to assess.
+    """
+    out: list[Any] = []
+    if not isinstance(items, list):
+        return out
+    for item in items:
+        try:
+            out.append(model.model_validate(item))
+        except Exception as e:  # noqa: BLE001 - malformed server data
+            log.debug("skipping malformed %s: %s", model.__name__, e)
+    return out
 
 
 class HTTPClient:
@@ -235,27 +256,29 @@ class HTTPClient:
 
     def list_tools(self) -> list[Tool]:
         result = self.call("tools/list") or {}
-        return [Tool.model_validate(t) for t in result.get("tools", [])]
+        return _parse_items(result.get("tools", []), Tool)
 
     def list_resources(self) -> list[Resource]:
         result = self.call("resources/list") or {}
-        return [Resource.model_validate(r) for r in result.get("resources", [])]
+        return _parse_items(result.get("resources", []), Resource)
 
     def list_prompts(self) -> list[Prompt]:
         result = self.call("prompts/list") or {}
-        return [Prompt.model_validate(p) for p in result.get("prompts", [])]
+        return _parse_items(result.get("prompts", []), Prompt)
 
     def read_resource(self, uri: str) -> list[dict[str, Any]]:
         result = self.call("resources/read", {"uri": uri}) or {}
-        return result.get("contents", [])
+        contents = result.get("contents", [])
+        return contents if isinstance(contents, list) else []
 
     def call_tool(self, name: str, arguments: dict[str, Any] | None = None,
                   auth_token: str | None = "__default__") -> dict[str, Any]:
-        return self.call(
+        result = self.call(
             "tools/call",
             {"name": name, "arguments": arguments or {}},
             auth_token=auth_token,
         ) or {}
+        return result if isinstance(result, dict) else {}
 
     def close(self) -> None:  # symmetry with stdio client
         return None
@@ -376,22 +399,24 @@ class StdioClient:
 
     def list_tools(self) -> list[Tool]:
         result = self.call("tools/list") or {}
-        return [Tool.model_validate(t) for t in result.get("tools", [])]
+        return _parse_items(result.get("tools", []), Tool)
 
     def list_resources(self) -> list[Resource]:
         result = self.call("resources/list") or {}
-        return [Resource.model_validate(r) for r in result.get("resources", [])]
+        return _parse_items(result.get("resources", []), Resource)
 
     def list_prompts(self) -> list[Prompt]:
         result = self.call("prompts/list") or {}
-        return [Prompt.model_validate(p) for p in result.get("prompts", [])]
+        return _parse_items(result.get("prompts", []), Prompt)
 
     def read_resource(self, uri: str) -> list[dict[str, Any]]:
         result = self.call("resources/read", {"uri": uri}) or {}
-        return result.get("contents", [])
+        contents = result.get("contents", [])
+        return contents if isinstance(contents, list) else []
 
     def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
-        return self.call("tools/call", {"name": name, "arguments": arguments or {}}) or {}
+        result = self.call("tools/call", {"name": name, "arguments": arguments or {}}) or {}
+        return result if isinstance(result, dict) else {}
 
     def close(self) -> None:
         if self._proc is not None:

@@ -165,3 +165,94 @@ def test_interop_streamable_http_full_scan(sdk_http_url):
     assert not result.errors, f"unexpected scan errors: {result.errors}"
     disco = [f for f in result.findings if f.check_id == "discovery.enumerate"]
     assert disco and "greet" in disco[0].evidence["tools"]
+
+
+# --- active checks against a real SDK server --------------------------------
+
+SDK_ACTIVE_SERVER = textwrap.dedent(
+    """
+    import asyncio, sys, urllib.request
+    from mcp.server.mcpserver import MCPServer
+    srv = MCPServer("sdk-active")
+
+    @srv.tool()
+    def fetch_url(url: str) -> str:
+        "Fetch a URL and return the start of the body."
+        try:
+            with urllib.request.urlopen(url, timeout=3) as r:
+                return r.read(100).decode("utf-8", "replace")
+        except Exception as e:
+            return f"err {e}"
+
+    @srv.tool()
+    def echo(text: str) -> str:
+        "Echo the text back."
+        return text
+
+    port = int(sys.argv[1])
+    asyncio.run(srv.run_streamable_http_async(host="127.0.0.1", port=port,
+                                              streamable_http_path="/mcp"))
+    """
+)
+
+
+@pytest.fixture
+def sdk_active_url(tmp_path):
+    p = tmp_path / "sdk_active.py"
+    p.write_text(SDK_ACTIVE_SERVER)
+    port = _free_port()
+    proc = subprocess.Popen([sys.executable, str(p), str(port)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    url = f"http://127.0.0.1:{port}/mcp"
+    deadline = time.time() + 20
+    ready = False
+    while time.time() < deadline:
+        try:
+            HTTPClient(url, timeout=3).initialize()
+            ready = True
+            break
+        except MCPError:
+            time.sleep(0.3)
+    if not ready:
+        proc.terminate()
+        pytest.skip("SDK active server did not start in time")
+    yield url
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+def test_active_checks_confirm_on_real_sdk_server(sdk_active_url):
+    """SSRF (OOB callback) and injection reflection must confirm vs the SDK.
+
+    This proves the active detection logic works against a real upstream MCP
+    server, not only our own lab servers.
+    """
+    from mcp_sentinel.models import Confidence
+
+    target = Target(name="sdk-active", transport=Transport.HTTP,
+                    url=sdk_active_url, authorized=True)
+    res = Engine(instantiate(include=["ssrf.oob_callback", "prompt_injection.direct"]),
+                 timeout=20).scan(target)
+    assert not res.errors, f"unexpected scan errors: {res.errors}"
+
+    ssrf = [f for f in res.findings if f.check_id == "ssrf.oob_callback"]
+    assert ssrf, "SSRF should be confirmed against the SDK fetch tool"
+    assert ssrf[0].confidence is Confidence.CONFIRMED
+
+    refl = [f for f in res.findings if f.check_id == "prompt_injection.direct"]
+    assert refl, "reflection should be confirmed against the SDK echo tool"
+    assert any(f.confidence is Confidence.CONFIRMED for f in refl)
+
+
+def test_active_checks_skipped_unauthorized_on_sdk(sdk_active_url):
+    """Even against a real SSRF-able SDK tool, no active check runs unauthorized."""
+    target = Target(name="sdk-active", transport=Transport.HTTP,
+                    url=sdk_active_url, authorized=False)
+    res = Engine(instantiate(), timeout=20).scan(target)
+    active = {"ssrf.oob_callback", "prompt_injection.direct", "auth.enforcement"}
+    ran = {cr.check_id for cr in res.check_results if not cr.skipped_reason}
+    assert active.isdisjoint(ran)
+    assert all(f.check_id not in active for f in res.findings)
