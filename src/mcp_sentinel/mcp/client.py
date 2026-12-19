@@ -14,6 +14,8 @@ from __future__ import annotations
 import contextlib
 import json
 import subprocess
+import threading
+import time
 import urllib.error
 import urllib.request
 from typing import Any
@@ -28,7 +30,20 @@ _CLIENT_INFO = {"name": "mcp-sentinel", "version": "0.1.0"}
 
 
 class HTTPClient:
-    """JSON-RPC-over-HTTP MCP client.
+    """MCP client for the Streamable HTTP transport.
+
+    Implements the MCP Streamable HTTP transport (JSON-RPC 2.0 over HTTP POST):
+
+    * Sends ``Accept: application/json, text/event-stream`` so the server may
+      reply with either a single JSON object or an SSE stream.
+    * Parses ``text/event-stream`` responses and extracts the JSON-RPC message
+      matching the request id.
+    * Captures the ``Mcp-Session-Id`` header returned at ``initialize`` and
+      echoes it on every subsequent request.
+    * Sends the negotiated ``MCP-Protocol-Version`` header after initialize.
+
+    It remains compatible with simple servers that only return
+    ``application/json`` and set no session id.
 
     Parameters
     ----------
@@ -56,36 +71,110 @@ class HTTPClient:
         self._id = 0
         self.server_info: ServerInfo | None = None
         self.last_status: int | None = None
+        # Streamable HTTP session state.
+        self.session_id: str | None = None
+        self.negotiated_protocol: str | None = None
 
     # -- transport ------------------------------------------------------
     def _next_id(self) -> int:
         self._id += 1
         return self._id
 
-    def _post(self, payload: dict[str, Any], auth_token: str | None = "__default__") -> Any:
-        token = self.auth_token if auth_token == "__default__" else auth_token
-        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    def _build_headers(self, token: str | None) -> dict[str, str]:
+        headers = {
+            "Content-Type": "application/json",
+            # Streamable HTTP: accept both a JSON object and an SSE stream.
+            "Accept": "application/json, text/event-stream",
+        }
         headers.update(self.extra_headers)
         if token:
             headers["Authorization"] = f"Bearer {token}"
+        if self.session_id:
+            headers["Mcp-Session-Id"] = self.session_id
+        if self.negotiated_protocol:
+            headers["MCP-Protocol-Version"] = self.negotiated_protocol
+        return headers
+
+    @staticmethod
+    def _parse_sse(body: str) -> list[dict[str, Any]]:
+        """Extract JSON objects from the ``data:`` fields of an SSE stream."""
+        messages: list[dict[str, Any]] = []
+        data_lines: list[str] = []
+
+        def flush() -> None:
+            if not data_lines:
+                return
+            payload = "\n".join(data_lines)
+            with contextlib.suppress(json.JSONDecodeError):
+                messages.append(json.loads(payload))
+
+        for raw_line in body.splitlines():
+            if raw_line.startswith(":"):  # SSE comment / keep-alive
+                continue
+            if raw_line == "":  # event boundary
+                flush()
+                data_lines = []
+                continue
+            if raw_line.startswith("data:"):
+                data_lines.append(raw_line[5:].lstrip())
+        flush()
+        return messages
+
+    def _select_response(self, messages: list[dict[str, Any]], rid: Any) -> dict[str, Any]:
+        """Pick the JSON-RPC response matching ``rid`` from parsed messages."""
+        for m in messages:
+            if m.get("id") == rid:
+                return m
+        # Fall back to the last message carrying a result/error.
+        for m in reversed(messages):
+            if "result" in m or "error" in m:
+                return m
+        return messages[-1] if messages else {}
+
+    def _post(self, payload: dict[str, Any], auth_token: str | None = "__default__") -> Any:
+        token = self.auth_token if auth_token == "__default__" else auth_token
+        headers = self._build_headers(token)
 
         data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(self.url, data=data, headers=headers, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # noqa: S310 (localhost lab/authorized target)
                 self.last_status = resp.status
-                body = resp.read().decode("utf-8")
+                content_type = resp.headers.get("Content-Type", "")
+                # Capture the session id the server assigns (usually at init).
+                sid = resp.headers.get("Mcp-Session-Id")
+                if sid:
+                    self.session_id = sid
+                body = resp.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as e:
             self.last_status = e.code
             body = e.read().decode("utf-8", errors="replace")
             # Surface auth failures to callers rather than raising, so the
             # auth check can reason about status codes.
             return {"__http_error__": e.code, "body": body}
-        except urllib.error.URLError as e:  # pragma: no cover - network dependent
-            raise MCPError(f"connection failed: {e.reason}") from e
+        except TimeoutError as e:
+            # socket.timeout (aliased to TimeoutError) is NOT a URLError
+            # subclass, so it must be handled explicitly or it escapes _post.
+            raise MCPError(f"request timed out after {self.timeout}s") from e
+        except urllib.error.URLError as e:
+            # Connection refused / DNS / TLS / a wrapped socket timeout.
+            reason = e.reason
+            if isinstance(reason, TimeoutError) or "timed out" in str(reason):
+                raise MCPError(f"request timed out after {self.timeout}s") from e
+            raise MCPError(f"connection failed: {reason}") from e
+        except OSError as e:
+            # Any other low-level transport error (connection reset, broken
+            # pipe, etc.). Normalising here guarantees callers only ever see
+            # MCPError from the transport.
+            raise MCPError(f"transport error: {e}") from e
 
         if not body.strip():
             return {}
+        if "text/event-stream" in content_type:
+            messages = self._parse_sse(body)
+            if not messages:
+                raise MCPError("empty or unparseable SSE response")
+            return self._select_response(messages, payload.get("id"))
         try:
             return json.loads(body)
         except json.JSONDecodeError as e:
@@ -128,14 +217,18 @@ class HTTPClient:
             },
         )
         info = (result or {}).get("serverInfo", {})
+        negotiated = (result or {}).get("protocolVersion")
+        # Echo the negotiated protocol version on all subsequent requests, as
+        # the Streamable HTTP spec requires.
+        self.negotiated_protocol = negotiated or PROTOCOL_VERSION
         self.server_info = ServerInfo(
             name=info.get("name", "unknown"),
             version=info.get("version", "unknown"),
             capabilities=(result or {}).get("capabilities", {}),
-            protocol_version=(result or {}).get("protocolVersion"),
+            protocol_version=negotiated,
             instructions=(result or {}).get("instructions"),
         )
-        # Best-effort initialized notification; servers may ignore it.
+        # Required post-initialize notification (spec); servers may ignore it.
         with contextlib.suppress(MCPError):
             self._post({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})
         return self.server_info
@@ -203,17 +296,54 @@ class StdioClient:
         self._id += 1
         return self._id
 
+    def _readline(self, proc: subprocess.Popen[str], timeout: float) -> str | None:
+        """Read one line from the server's stdout with a timeout.
+
+        Returns the line, or ``None`` if ``timeout`` elapsed first. A blocking
+        ``readline`` cannot be interrupted portably, so it runs in a daemon
+        thread we stop waiting on; the caller terminates the process on
+        timeout so the orphaned read cannot corrupt a later call.
+        """
+        assert proc.stdout is not None
+        box: dict[str, str] = {}
+
+        def _read() -> None:
+            try:
+                box["line"] = proc.stdout.readline()  # type: ignore[union-attr]
+            except (ValueError, OSError):
+                box["line"] = ""
+
+        th = threading.Thread(target=_read, daemon=True)
+        th.start()
+        th.join(timeout)
+        if th.is_alive():
+            return None
+        return box.get("line", "")
+
     def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
         proc = self._start()
         assert proc.stdin and proc.stdout
         rid = self._next_id()
         msg = {"jsonrpc": "2.0", "id": rid, "method": method, "params": params or {}}
-        proc.stdin.write(json.dumps(msg) + "\n")
-        proc.stdin.flush()
-        # Read until we get a matching id (skip notifications).
+        try:
+            proc.stdin.write(json.dumps(msg) + "\n")
+            proc.stdin.flush()
+        except (BrokenPipeError, ValueError, OSError) as e:
+            raise MCPError(f"stdio write failed (server not running?): {e}") from e
+
+        deadline = time.monotonic() + self.timeout
+        # Read until we get a matching id (skip notifications), bounded by the
+        # per-call deadline.
         while True:
-            line = proc.stdout.readline()
-            if not line:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                self.close()
+                raise MCPError(f"stdio request timed out after {self.timeout}s")
+            line = self._readline(proc, remaining)
+            if line is None:
+                self.close()
+                raise MCPError(f"stdio request timed out after {self.timeout}s")
+            if line == "":
                 raise MCPError("server closed the connection")
             line = line.strip()
             if not line:

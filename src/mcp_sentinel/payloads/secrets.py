@@ -45,6 +45,22 @@ def _redact(value: str) -> str:
     return value[:4] + "*" * (len(value) - 8) + value[-4:]
 
 
+def redact_secrets_in_text(text: str) -> str:
+    """Return ``text`` with every detected secret value masked.
+
+    Used as a defence-in-depth choke point so that free-form evidence captured
+    by any check (poisoning snippets, reflected tool output, server
+    instructions) can never carry a live credential into a report. PII is left
+    intact here; the sensitive-data check reports PII explicitly and redacted.
+    """
+    if not text:
+        return text
+    out = text
+    for _name, rx in _COMPILED_SECRETS:
+        out = rx.sub(lambda m: _redact(m.group(0)), out)
+    return out
+
+
 def scan_secrets(text: str, include_pii: bool = True) -> list[dict[str, str]]:
     """Return redacted matches as ``{kind, type, redacted}`` dicts."""
     if not text:

@@ -12,7 +12,7 @@ from rich.table import Table
 
 import mcp_sentinel.checks  # noqa: F401 - registers built-in checks
 from mcp_sentinel import __version__
-from mcp_sentinel.config import load_targets
+from mcp_sentinel.config import ConfigError, load_targets
 from mcp_sentinel.engine import Engine
 from mcp_sentinel.logging import configure_logging
 from mcp_sentinel.models import ScanResult, Severity, Target, Transport
@@ -166,7 +166,11 @@ def scan(
 ) -> None:
     """Run a security assessment against one or more MCP targets."""
     if config:
-        targets = load_targets(config)
+        try:
+            targets = load_targets(config)
+        except ConfigError as e:
+            console.print(f"[red]Config error:[/] {e}")
+            raise typer.Exit(EXIT_ERROR) from None
     else:
         targets = [_build_target(url, stdio, name, token, authorized)]
 

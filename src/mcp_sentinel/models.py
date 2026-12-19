@@ -147,15 +147,29 @@ class Finding(BaseModel):
 
     @field_validator("evidence")
     @classmethod
-    def _truncate_evidence(cls, v: dict[str, Any]) -> dict[str, Any]:
-        """Keep evidence blobs from growing unbounded in reports."""
-        out: dict[str, Any] = {}
-        for key, val in v.items():
-            if isinstance(val, str) and len(val) > 4000:
-                out[key] = val[:4000] + "...<truncated>"
-            else:
-                out[key] = val
-        return out
+    def _sanitize_evidence(cls, v: dict[str, Any]) -> dict[str, Any]:
+        """Redact secrets and bound the size of every evidence value.
+
+        Applied recursively to all strings at any depth so that no check can
+        accidentally leak a live credential into a finding/report, and no blob
+        can grow unbounded. This is a defence-in-depth choke point: individual
+        checks need not remember to redact.
+        """
+        from mcp_sentinel.payloads.secrets import redact_secrets_in_text
+
+        def _clean(value: Any) -> Any:
+            if isinstance(value, str):
+                redacted = redact_secrets_in_text(value)
+                if len(redacted) > 4000:
+                    redacted = redacted[:4000] + "...<truncated>"
+                return redacted
+            if isinstance(value, dict):
+                return {k: _clean(val) for k, val in value.items()}
+            if isinstance(value, list):
+                return [_clean(item) for item in value]
+            return value
+
+        return {key: _clean(val) for key, val in v.items()}
 
 
 class CheckResult(BaseModel):

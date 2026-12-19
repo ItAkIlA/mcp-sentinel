@@ -47,6 +47,8 @@ MCP lets LLM agents call external tools and read external resources. That turns 
 
 The engine connects once, performs read-only enumeration into a shared context, then runs each selected check. Passive checks always run; active checks are skipped unless the target is attested authorized. See [docs/architecture.md](docs/architecture.md) and the [threat model](docs/threat-model.md).
 
+**Transports.** The client implements MCP **Streamable HTTP** (JSON *and* `text/event-stream`/SSE responses, `Mcp-Session-Id` capture + echo, `MCP-Protocol-Version` header) and **stdio**. Interoperability is validated against the **official MCP Python SDK** over both transports (`tests/test_sdk_interop.py`, run via `pip install -e ".[dev,interop]"`).
+
 ## Supported security checks
 
 | Check ID | Category | Mode | Detects | Key limitation |
@@ -117,7 +119,7 @@ MCP Sentinel reports **evidence for human review, not proof of exploitability**.
 - `prompt_injection.direct` confirms that input is *reflected* into the agent's context — the precondition for injection — not that a downstream model obeys it (that depends on the agent).
 - `ssrf.oob_callback` confirms SSRF only when the server reaches the loopback canary; fully blind SSRF is out of scope.
 - `auth.enforcement` authenticates as a single operator; it does not test cross-principal authorization, token scopes, or network-layer auth.
-- The HTTP client implements the request/response JSON-RPC subset of MCP; streaming/SSE-only servers may need the stdio transport.
+- The HTTP client implements the Streamable HTTP transport (JSON + SSE responses, session id, protocol-version header) and is interop-tested against the official MCP Python SDK. It does **not** yet implement: the MCP OAuth 2.1 authorization flow (only static bearer tokens), server-initiated streams over a standalone `GET` SSE channel, or stream resumability / event-store replay. Servers requiring OAuth or those behaviours are out of scope for now.
 
 Each check documents what it detects *and cannot detect* in its module docstring and in the `list-checks` output.
 

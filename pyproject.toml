@@ -35,6 +35,12 @@ dev = [
     "mypy>=1.10",
     "ruff>=0.5",
 ]
+# Official MCP SDK, used by the interoperability tests (tests/test_sdk_interop.py).
+# Kept separate so the core install stays dependency-light; interop tests skip
+# automatically when it is absent.
+interop = [
+    "mcp>=2",
+]
 
 [project.urls]
 Homepage = "https://github.com/ItAkIlA/mcp-sentinel"

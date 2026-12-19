@@ -7,14 +7,29 @@ responsibility and a typed contract with its neighbours.
 
 ### 1. Transport / MCP client (`mcp_sentinel.mcp`)
 
-A dependency-free client that speaks the MCP JSON-RPC subset the scanner
-needs: `initialize`, `tools/list`, `resources/list`, `prompts/list`,
-`resources/read`, `tools/call`.
+A dependency-free client (stdlib `urllib`/`subprocess` only) that speaks the
+MCP JSON-RPC subset the scanner needs: `initialize`, `tools/list`,
+`resources/list`, `prompts/list`, `resources/read`, `tools/call`.
 
-- `HTTPClient` — JSON-RPC over HTTP POST, optional `Authorization: Bearer`
-  header, per-call token override (used by the auth check).
+- `HTTPClient` — the MCP **Streamable HTTP** transport:
+  - `Accept: application/json, text/event-stream`; parses either a single JSON
+    object or an SSE (`text/event-stream`) body, selecting the JSON-RPC message
+    matching the request id (`_parse_sse` / `_select_response`).
+  - captures the `Mcp-Session-Id` returned at `initialize` and echoes it on
+    every subsequent request; sends the negotiated `MCP-Protocol-Version`.
+  - optional `Authorization: Bearer` header with per-call token override (used
+    by the auth check).
+  - all transport errors (timeout, refused, reset, malformed body) are
+    normalised to `MCPError` so callers never see a raw socket exception.
 - `StdioClient` — launches a local MCP server as a subprocess and exchanges
-  newline-delimited JSON-RPC messages.
+  newline-delimited JSON-RPC messages, with a per-call read deadline so a hung
+  server cannot block the scanner.
+
+Interoperability is validated against the official MCP Python SDK over both
+transports (`tests/test_sdk_interop.py`).
+
+Not implemented: the MCP OAuth 2.1 authorization flow (static bearer tokens
+only), server-initiated `GET`/SSE streams, and stream resumability.
 
 `mcp_sentinel.mcp.server.MCPServer` is a matching tiny HTTP server used *only*
 to build the lab targets; it is not a production server.
