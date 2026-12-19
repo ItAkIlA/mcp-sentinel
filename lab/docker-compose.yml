@@ -1,0 +1,40 @@
+# MCP Sentinel lab targets.
+#
+# These servers are INTENTIONALLY VULNERABLE (or deliberately hardened) and are
+# for isolated security testing only. Ports are published to 127.0.0.1 so they
+# are NOT reachable from the network. Do not change the bind address.
+#
+#   docker compose up vulnerable      # -> http://127.0.0.1:9100/mcp
+#   docker compose up poisoned        # -> http://127.0.0.1:9101/mcp
+#   docker compose up secure          # -> http://127.0.0.1:9102/mcp
+
+services:
+  vulnerable:
+    build:
+      context: ..
+      dockerfile: lab/Dockerfile
+    environment:
+      LAB_SERVER: vulnerable
+      LAB_PORT: "9100"
+    ports:
+      - "127.0.0.1:9100:9100"
+
+  poisoned:
+    build:
+      context: ..
+      dockerfile: lab/Dockerfile
+    environment:
+      LAB_SERVER: poisoned
+      LAB_PORT: "9100"
+    ports:
+      - "127.0.0.1:9101:9100"
+
+  secure:
+    build:
+      context: ..
+      dockerfile: lab/Dockerfile
+    environment:
+      LAB_SERVER: secure
+      LAB_PORT: "9100"
+    ports:
+      - "127.0.0.1:9102:9100"

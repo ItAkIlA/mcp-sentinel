@@ -1,0 +1,24 @@
+[
+  {
+    "name": "lab-vulnerable",
+    "transport": "http",
+    "url": "http://127.0.0.1:9100/mcp",
+    "authorized": true,
+    "notes": "Local intentionally-vulnerable lab target."
+  },
+  {
+    "name": "lab-secure",
+    "transport": "http",
+    "url": "http://127.0.0.1:9102/mcp",
+    "auth_token": "secret-token-123",
+    "authorized": true,
+    "notes": "Hardened baseline lab target."
+  },
+  {
+    "name": "local-stdio-server",
+    "transport": "stdio",
+    "command": ["python", "path/to/your_server.py"],
+    "authorized": false,
+    "notes": "Set authorized=true only if you are permitted to actively test this."
+  }
+]

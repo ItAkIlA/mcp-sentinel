@@ -1,1 +1,135 @@
-# mcp-sentinel
+# MCP Sentinel
+
+**An offensive-security testing framework for Model Context Protocol (MCP) servers and AI-agent tool integrations.**
+
+MCP Sentinel connects to an MCP server, enumerates its attack surface, and runs a battery of security checks spanning tool poisoning, prompt injection, excessive permissions, sensitive-data exposure, SSRF, and authentication/authorization. It ships with an isolated lab of intentionally vulnerable and deliberately hardened MCP servers so every check is reproducible end-to-end.
+
+> ⚠️ **Authorized use only.** Active (intrusive) checks run **only** against targets you explicitly mark as authorized. Use this tool against systems you own or have written permission to test. See [SECURITY.md](SECURITY.md).
+
+---
+
+## Why
+
+MCP lets LLM agents call external tools and read external resources. That turns a server's *metadata* (tool descriptions, prompt templates, server instructions) and its *tools* (URL fetchers, file readers, command runners) into a security boundary that most web/appsec tooling doesn't understand. MCP Sentinel treats the MCP server as the target and the connected agent as the victim, and tests the boundary accordingly.
+
+## Architecture
+
+```
+                 ┌──────────────────────────────────────────────┐
+                 │                 CLI (Typer)                   │
+                 │   scan · discover · list-checks · lab         │
+                 └───────────────┬──────────────────────────────┘
+                                 │
+                        ┌────────▼─────────┐        ┌───────────────────┐
+                        │      Engine      │        │     Registry      │
+                        │  enumerate once, │◄──────►│  all checks by id │
+                        │  gate active     │        └───────────────────┘
+                        │  checks on auth  │
+                        └───┬─────────┬────┘
+                            │         │
+        ┌───────────────────▼──┐   ┌──▼────────────────────────────────┐
+        │   MCP client         │   │   Checks (pluggable modules)       │
+        │  HTTP + stdio        │   │  discovery · tool_poisoning        │
+        │  JSON-RPC handshake  │   │  prompt_injection (direct/indirect)│
+        └───────────┬──────────┘   │  excessive_permissions             │
+                    │              │  sensitive_data · ssrf · auth      │
+                    │              └──────────────┬─────────────────────┘
+          ┌─────────▼──────────┐                  │
+          │   Target MCP       │          ┌───────▼────────┐
+          │   server           │          │   Findings     │
+          └────────────────────┘          │ (typed, scored)│
+                                          └───────┬────────┘
+                                          ┌───────▼────────┐
+                                          │  Reporting     │
+                                          │  JSON · HTML   │
+                                          └────────────────┘
+```
+
+The engine connects once, performs read-only enumeration into a shared context, then runs each selected check. Passive checks always run; active checks are skipped unless the target is attested authorized. See [docs/architecture.md](docs/architecture.md) and the [threat model](docs/threat-model.md).
+
+## Supported security checks
+
+| Check ID | Category | Mode | Detects | Key limitation |
+|---|---|---|---|---|
+| `discovery.enumerate` | discovery | passive | Server fingerprint; tool/resource/prompt inventory; presence of instructions | Establishes surface, not vulnerabilities |
+| `tool_poisoning.static` | tool poisoning | passive | Agent-manipulation content + hidden unicode in tool/prompt metadata & server instructions | Signature-based; misses novel phrasings |
+| `prompt_injection.indirect` | prompt injection | passive | Stored injection content in resources and prompt templates | Pattern-based |
+| `prompt_injection.direct` | prompt injection | **active** | Attacker input reflected verbatim into tool output (confirmed injection channel) | Measures reflection, not whether an LLM obeys |
+| `excessive_permissions.capability` | excessive permissions | passive | Dangerous/over-broad capabilities inferred from tool names, params & schema | Can't see server-side sandboxing; FIRM, not CONFIRMED |
+| `sensitive_data.exposure` | sensitive data | passive | Secrets/keys/PII in metadata and resource bodies | Pattern-based; misses bespoke formats |
+| `ssrf.oob_callback` | ssrf | **active** | Server-side request forgery, confirmed via out-of-band loopback callback | Blind SSRF with no observable callback |
+| `auth.enforcement` | auth | **active** | Missing / broken authentication on protected operations | Single-principal; no fine-grained authz |
+
+Run `mcp-sentinel list-checks` for the live list.
+
+## Quick start
+
+```bash
+# 1. Install (editable, from a source checkout)
+pip install -e ".[dev]"
+
+# 2. Start an intentionally vulnerable lab server (loopback only)
+mcp-sentinel lab vulnerable --port 9100     # also: poisoned | secure
+
+# 3. In another shell: enumerate, then scan (authorized because it's your lab)
+mcp-sentinel discover --url http://127.0.0.1:9100/mcp
+mcp-sentinel scan --url http://127.0.0.1:9100/mcp --authorized \
+    --json report.json --html report.html
+```
+
+See [installation](docs/installation.md) and [usage](docs/usage.md) for the full guide, config files, CI gating, and stdio targets.
+
+## Sample output
+
+```
+    Findings for
+      lab-vuln
+┏━━━━━━━━━━┳━━━━━━━┓
+┃ Severity ┃ Count ┃
+┡━━━━━━━━━━╇━━━━━━━┩
+│ critical │     2 │
+│ high     │     6 │
+│ medium   │     7 │
+│ low      │     0 │
+│ info     │     2 │
+└──────────┴───────┘
+CRITICAL Tool exposes arbitrary-command-execution (run_command)
+CRITICAL Secret exposed in resource (file:///secrets/config)
+HIGH     Injected input reflected by tool 'echo' (echo.text)
+HIGH     SSRF confirmed on tool 'fetch_url' (fetch_url.url)
+HIGH     Poisoned server instructions: hidden-from-user (initialize.instructions)
+...
+```
+
+A full JSON and a rendered HTML report for the vulnerable lab are checked in under [`docs/reports/`](docs/reports/), alongside the raw [`terminal-demo.txt`](docs/reports/terminal-demo.txt).
+
+## Reports & CI
+
+- `--json report.json` — machine-readable report (schema `1.0`) for diffing and ingestion.
+- `--html report.html` — self-contained HTML report (no external assets).
+- `--fail-on {info,low,medium,high,critical}` — process exits non-zero when a finding at or above the threshold is present, so a scan can gate a pipeline. See the [CI workflow](.github/workflows/ci.yml).
+
+## Limitations
+
+MCP Sentinel reports **evidence for human review, not proof of exploitability**. Specifically:
+
+- Passive capability/metadata checks (`excessive_permissions`, `tool_poisoning`, `sensitive_data`) are signature/heuristic based: they flag what is *exposed*, cannot see server-side sandboxing or implementation, and will miss novel phrasings or bespoke secret formats.
+- `prompt_injection.direct` confirms that input is *reflected* into the agent's context — the precondition for injection — not that a downstream model obeys it (that depends on the agent).
+- `ssrf.oob_callback` confirms SSRF only when the server reaches the loopback canary; fully blind SSRF is out of scope.
+- `auth.enforcement` authenticates as a single operator; it does not test cross-principal authorization, token scopes, or network-layer auth.
+- The HTTP client implements the request/response JSON-RPC subset of MCP; streaming/SSE-only servers may need the stdio transport.
+
+Each check documents what it detects *and cannot detect* in its module docstring and in the `list-checks` output.
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+pytest            # 37 tests, run checks against the lab
+ruff check .
+mypy src
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).

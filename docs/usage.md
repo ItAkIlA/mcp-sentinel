@@ -1,0 +1,113 @@
+# Usage
+
+## Commands
+
+```
+mcp-sentinel list-checks      # list checks and what each detects
+mcp-sentinel discover ...     # connect and print the tool/resource/prompt inventory
+mcp-sentinel scan ...         # run a security assessment
+mcp-sentinel lab <which>      # run a local lab server (vulnerable|poisoned|secure)
+```
+
+Global flags: `--verbose/-v` (debug logging to stderr), `--version`.
+
+## Discover
+
+```bash
+mcp-sentinel discover --url http://127.0.0.1:9100/mcp
+mcp-sentinel discover --stdio "python my_server.py"
+```
+
+## Scan
+
+HTTP target:
+
+```bash
+mcp-sentinel scan --url http://127.0.0.1:9100/mcp --authorized \
+    --json report.json --html report.html
+```
+
+stdio target (a local MCP server launched as a subprocess):
+
+```bash
+mcp-sentinel scan --stdio "python path/to/server.py" --authorized
+```
+
+With a bearer token:
+
+```bash
+mcp-sentinel scan --url https://mcp.example.com/mcp --token "$MCP_TOKEN" --authorized
+```
+
+### Authorization
+
+Active checks (`ssrf.oob_callback`, `prompt_injection.direct`,
+`auth.enforcement`) run **only** with `--authorized`, your attestation that you
+are permitted to test the target. Without it, only passive checks run and
+active ones are reported as skipped.
+
+### Selecting checks
+
+```bash
+# Only specific checks or whole categories:
+mcp-sentinel scan --url ... --include ssrf.oob_callback,tool_poisoning.static
+mcp-sentinel scan --url ... --include prompt_injection          # category
+mcp-sentinel scan --url ... --exclude discovery.enumerate
+mcp-sentinel scan --url ... --passive                           # passive only
+```
+
+### Config file (multiple targets)
+
+`targets.json`:
+
+```json
+[
+  {
+    "name": "lab-vuln",
+    "transport": "http",
+    "url": "http://127.0.0.1:9100/mcp",
+    "authorized": true
+  },
+  {
+    "name": "staging",
+    "transport": "http",
+    "url": "https://mcp.staging.example.com/mcp",
+    "auth_token": "REDACTED",
+    "authorized": true
+  }
+]
+```
+
+```bash
+mcp-sentinel scan --config targets.json --json out.json
+```
+
+## Reports
+
+- `--json PATH` — schema-versioned JSON (summary + full result). Good for
+  diffing between runs and ingestion.
+- `--html PATH` — a single self-contained HTML file.
+
+Samples: [`docs/reports/sample-report.json`](reports/sample-report.json),
+[`docs/reports/sample-report.html`](reports/sample-report.html).
+
+## CI gating
+
+`--fail-on` sets the minimum severity that makes the process exit non-zero:
+
+```bash
+mcp-sentinel scan --url ... --authorized --fail-on high --json report.json
+# exit 0 = nothing at/above high
+# exit 2 = at least one finding at/above high
+# exit 1 = scan error (could not connect, etc.)
+```
+
+Example GitHub Actions usage is in [.github/workflows/ci.yml](../.github/workflows/ci.yml).
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Completed; nothing at/above `--fail-on` |
+| 1 | Scan error (connection/handshake failure) |
+| 2 | Findings at/above `--fail-on` present |

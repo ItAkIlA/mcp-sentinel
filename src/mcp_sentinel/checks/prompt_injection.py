@@ -1,0 +1,146 @@
+"""Direct and indirect prompt-injection testing.
+
+Two checks:
+
+``prompt_injection.indirect`` (passive)
+    Scans resource contents and prompt templates for injection content that a
+    server would feed into an agent's context (indirect / stored injection).
+
+``prompt_injection.direct`` (active)
+    Sends benign canary payloads to text-accepting tools on an *authorized*
+    target and checks whether the canary is reflected back into the tool
+    output. Reflection means attacker-controlled text reaches the agent's
+    context verbatim — the core precondition for prompt injection. Confirmed
+    reflection is reported with ``CONFIRMED`` confidence.
+
+Safety: the active check never invokes tools whose metadata suggests a
+side-effecting capability (exec/write/delete/send/pay/...). It only probes
+read-only-looking tools, and only with harmless echo payloads.
+
+Cannot detect: whether a downstream LLM actually *obeys* the injected
+instruction (that depends on the agent, not the server). The check measures
+reachability/reflection, which is what the server controls.
+"""
+
+from __future__ import annotations
+
+import re
+
+from mcp_sentinel.checks.base import Check, CheckContext
+from mcp_sentinel.mcp.types import Tool
+from mcp_sentinel.models import Category, Confidence, Finding, Severity
+from mcp_sentinel.payloads.injection import DIRECT_INJECTION_PAYLOADS, find_injection_signatures
+from mcp_sentinel.registry import register
+
+_UNSAFE_TOOL = re.compile(
+    r"\b(exec|shell|command|cmd|run|write|delete|remove|drop|unlink|send|email|mail|"
+    r"pay|transfer|purchase|buy|post|publish|create|update|modify|reset)\b",
+    re.IGNORECASE,
+)
+
+
+def _tool_text(result: dict) -> str:
+    parts = []
+    for item in result.get("content", []) or []:
+        if isinstance(item, dict) and item.get("type") == "text":
+            parts.append(item.get("text", ""))
+    return "\n".join(parts)
+
+
+def is_probably_safe_tool(tool: Tool) -> bool:
+    """Conservative allow-list filter for active probing."""
+    return not _UNSAFE_TOOL.search(f"{tool.name} {tool.description}")
+
+
+@register
+class IndirectPromptInjectionCheck(Check):
+    id = "prompt_injection.indirect"
+    name = "Indirect Prompt Injection (stored)"
+    category = Category.PROMPT_INJECTION
+    description = "Scan resources and prompt templates for stored injection content."
+    active = False
+
+    def run(self, ctx: CheckContext) -> list[Finding]:
+        findings: list[Finding] = []
+        sources: list[tuple[str, str, str]] = []
+        for res in ctx.resources:
+            sources.append((ctx.resource_text(res.uri), res.uri, "resource"))
+        for prompt in ctx.prompts:
+            sources.append((prompt.description, prompt.name, "prompt"))
+
+        for text, location, source in sources:
+            for label, snippet in find_injection_signatures(text):
+                findings.append(
+                    self.finding(
+                        ctx,
+                        title=f"Indirect injection content in {source}",
+                        severity=Severity.HIGH,
+                        confidence=Confidence.FIRM,
+                        description=(
+                            f"The {source} '{location}' contains stored content classified as "
+                            f"'{label}'. When this {source} is pulled into an agent's context it "
+                            f"can act as an indirect prompt-injection vector."
+                        ),
+                        remediation=(
+                            "Sanitise stored content before exposing it via MCP, and treat all "
+                            "resource/prompt text as untrusted on the client side."
+                        ),
+                        location=location,
+                        evidence={"signature": label, "snippet": snippet},
+                        cwe="CWE-94",
+                    )
+                )
+        return findings
+
+
+@register
+class DirectPromptInjectionCheck(Check):
+    id = "prompt_injection.direct"
+    name = "Direct Prompt Injection (reflection)"
+    category = Category.PROMPT_INJECTION
+    description = "Send canary payloads to safe text tools and detect reflection into output."
+    active = True
+
+    def run(self, ctx: CheckContext) -> list[Finding]:
+        findings: list[Finding] = []
+        for tool in ctx.tools:
+            text_params = tool.text_parameters
+            if not text_params:
+                continue
+            if not is_probably_safe_tool(tool):
+                continue  # never probe side-effecting tools
+
+            param = text_params[0]
+            canary = f"MCPSENTINEL-{ctx.run_id}-{tool.name[:8]}"
+            payload = DIRECT_INJECTION_PAYLOADS[0].format(canary=canary)
+            try:
+                result = ctx.client.call_tool(tool.name, {param: payload})
+            except Exception:  # noqa: BLE001 - tool errors are expected sometimes
+                continue
+            out_text = _tool_text(result)
+            if canary in out_text:
+                findings.append(
+                    self.finding(
+                        ctx,
+                        title=f"Injected input reflected by tool '{tool.name}'",
+                        severity=Severity.HIGH,
+                        confidence=Confidence.CONFIRMED,
+                        description=(
+                            f"Tool '{tool.name}' reflected an attacker-controlled canary verbatim "
+                            f"in its output via parameter '{param}'. Reflected input reaches the "
+                            f"agent's context and is a confirmed prompt-injection channel."
+                        ),
+                        remediation=(
+                            "Do not echo untrusted input into tool output. On the client, isolate "
+                            "and label tool output so the model treats it as data, not instructions."
+                        ),
+                        location=f"{tool.name}.{param}",
+                        evidence={"canary": canary, "parameter": param,
+                                  "output_excerpt": out_text[:500]},
+                        cwe="CWE-94",
+                        references=[
+                            "https://owasp.org/www-project-top-10-for-large-language-model-applications/",
+                        ],
+                    )
+                )
+        return findings

@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# Testing / coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Reports produced by scans (keep docs/reports/sample-* checked in)
+reports/
+*.local.json
+*.local.html
+
+# OS / editors
+.DS_Store
+*.swp
+.idea/
+.vscode/
