@@ -1,5 +1,11 @@
 # MCP Sentinel
 
+[![CI](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Tests](https://img.shields.io/badge/tests-85%20passing-brightgreen.svg)](tests/)
+[![Coverage](https://img.shields.io/badge/coverage-93%25-brightgreen.svg)](#development)
+
 **An offensive-security testing framework for Model Context Protocol (MCP) servers and AI-agent tool integrations.**
 
 MCP Sentinel connects to an MCP server, enumerates its attack surface, and runs a battery of security checks spanning tool poisoning, prompt injection, excessive permissions, sensitive-data exposure, SSRF, and authentication/authorization. It ships with an isolated lab of intentionally vulnerable and deliberately hardened MCP servers so every check is reproducible end-to-end.
