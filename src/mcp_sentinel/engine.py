@@ -27,7 +27,7 @@ from mcp_sentinel.models import CheckResult, ScanResult, Target, Transport
 log = get_logger("engine")
 
 
-def build_client(target: Target, timeout: float = 15.0):
+def build_client(target: Target, timeout: float = 15.0, min_interval: float = 0.0):
     if target.transport == Transport.HTTP:
         return HTTPClient(
             url=target.url or "",
@@ -35,14 +35,18 @@ def build_client(target: Target, timeout: float = 15.0):
             headers=target.headers,
             timeout=timeout,
             oauth=target.oauth,
+            min_interval=min_interval,
         )
     return StdioClient(command=target.command or [], timeout=timeout)
 
 
 class Engine:
-    def __init__(self, checks: list[Check], timeout: float = 15.0) -> None:
+    def __init__(self, checks: list[Check], timeout: float = 15.0,
+                 request_delay: float = 0.0) -> None:
         self.checks = checks
         self.timeout = timeout
+        # Minimum seconds between requests (politeness when scanning real targets).
+        self.request_delay = request_delay
 
     def _enumerate(self, ctx: CheckContext) -> None:
         client = ctx.client
@@ -62,7 +66,7 @@ class Engine:
     def scan(self, target: Target) -> ScanResult:
         result = ScanResult(version=__version__, target=target)
         run_id = uuid.uuid4().hex[:12]
-        client = build_client(target, timeout=self.timeout)
+        client = build_client(target, timeout=self.timeout, min_interval=self.request_delay)
         ctx = CheckContext(target=target, client=client, run_id=run_id)
 
         try:

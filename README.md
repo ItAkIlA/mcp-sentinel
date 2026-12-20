@@ -3,7 +3,7 @@
 [![CI](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-110%20passing-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-114%20passing-brightgreen.svg)](tests/)
 [![Coverage](https://img.shields.io/badge/coverage-93%25-brightgreen.svg)](#development)
 
 **An offensive-security testing framework for Model Context Protocol (MCP) servers and AI-agent tool integrations.**

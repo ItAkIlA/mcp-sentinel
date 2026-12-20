@@ -98,6 +98,7 @@ class OriginValidationCheck(Check):
             headers={**ctx.target.headers, "Origin": _SPOOFED_ORIGIN},
             timeout=ctx.client.timeout if isinstance(ctx.client, HTTPClient) else 15.0,
             oauth=ctx.target.oauth,
+            min_interval=getattr(ctx.client, "min_interval", 0.0),
         )
         try:
             probe.initialize()

@@ -89,12 +89,16 @@ class HTTPClient:
         headers: dict[str, str] | None = None,
         timeout: float = 15.0,
         oauth: OAuthConfig | None = None,
+        min_interval: float = 0.0,
     ) -> None:
         self.url = url
         self.auth_token = auth_token
         self.extra_headers = headers or {}
         self.timeout = timeout
         self.oauth = oauth
+        # Minimum seconds between outbound requests (politeness / rate-limit).
+        self.min_interval = max(0.0, min_interval)
+        self._last_request_at: float | None = None
         self._oauth_token: OAuthToken | None = None
         self._id = 0
         self.server_info: ServerInfo | None = None
@@ -180,7 +184,19 @@ class HTTPClient:
                 return m
         return messages[-1] if messages else {}
 
+    def _throttle(self) -> None:
+        """Sleep so consecutive requests are at least ``min_interval`` apart."""
+        if self.min_interval <= 0:
+            return
+        if self._last_request_at is not None:
+            elapsed = time.monotonic() - self._last_request_at
+            wait = self.min_interval - elapsed
+            if wait > 0:
+                time.sleep(wait)
+        self._last_request_at = time.monotonic()
+
     def _post(self, payload: dict[str, Any], auth_token: str | None = "__default__") -> Any:
+        self._throttle()
         token = self._default_token() if auth_token == "__default__" else auth_token
         headers = self._build_headers(token)
 

@@ -166,6 +166,9 @@ def scan(
         help="Attest that active testing of the target is authorized (enables active checks).",
     ),
     passive: bool = typer.Option(False, "--passive", help="Run passive checks only."),
+    delay: float = typer.Option(
+        0.0, "--delay",
+        help="Minimum seconds between requests (rate-limit / politeness for real targets)."),
     include: Optional[str] = typer.Option(None, help="Comma-separated check ids/categories to run."),
     exclude: Optional[str] = typer.Option(None, help="Comma-separated check ids/categories to skip."),
     json_out: Optional[Path] = typer.Option(None, "--json", help="Write JSON report to this path."),
@@ -204,7 +207,7 @@ def scan(
 
     for target in targets:
         checks = instantiate(include=inc, exclude=exc, passive_only=passive)
-        engine = Engine(checks=checks)
+        engine = Engine(checks=checks, request_delay=delay)
         result = engine.scan(target)
         _print_summary(result)
 

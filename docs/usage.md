@@ -75,6 +75,20 @@ Active checks (`ssrf.oob_callback`, `prompt_injection.direct`,
 `--authorized`, your attestation that you are permitted to test the target.
 Without it, only passive checks run and active ones are reported as skipped.
 
+### Scanning real targets responsibly
+
+When testing a real (authorized, in-scope) target, pace the scan so you do not
+hammer it — many programs require it:
+
+```bash
+mcp-sentinel scan --url https://mcp.example.com/mcp --authorized \
+    --passive --delay 1.0
+```
+
+`--delay` sets the minimum seconds between requests. Start with `--passive`
+(no intrusive checks) and a conservative delay, and only escalate to active
+checks if the program's rules allow it.
+
 ### Remote SSRF (external out-of-band)
 
 A remote target cannot reach the local loopback canary, so for SSRF against a
