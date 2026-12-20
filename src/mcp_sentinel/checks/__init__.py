@@ -11,6 +11,7 @@ from mcp_sentinel.checks import (  # noqa: F401
     prompt_injection,
     sensitive_data,
     ssrf,
+    tool_injection,
     tool_poisoning,
     transport,
 )
@@ -22,6 +23,7 @@ __all__ = [
     "prompt_injection",
     "sensitive_data",
     "ssrf",
+    "tool_injection",
     "tool_poisoning",
     "transport",
 ]

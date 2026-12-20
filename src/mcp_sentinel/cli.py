@@ -252,7 +252,12 @@ def lab(
     if (root / "lab").is_dir() and str(root) not in sys.path:
         sys.path.insert(0, str(root))
     try:
-        from lab.servers import poisoned_tools_server, secure_server, vulnerable_server
+        from lab.servers import (
+            injectable_server,
+            poisoned_tools_server,
+            secure_server,
+            vulnerable_server,
+        )
     except ModuleNotFoundError:
         console.print(
             "[red]Lab servers not found.[/] Run this command from a source checkout "
@@ -264,6 +269,7 @@ def lab(
         "vulnerable": vulnerable_server.build,
         "poisoned": poisoned_tools_server.build,
         "secure": secure_server.build,
+        "injectable": injectable_server.build,
     }
     if which not in builders:
         console.print(f"[red]unknown lab server '{which}'. Choose: {', '.join(builders)}[/]")

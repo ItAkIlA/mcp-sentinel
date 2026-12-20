@@ -83,6 +83,7 @@ class Category(str, enum.Enum):
     SSRF = "ssrf"
     AUTH = "authentication_authorization"
     TRANSPORT = "transport_security"
+    INJECTION = "input_injection"
 
 
 class Transport(str, enum.Enum):

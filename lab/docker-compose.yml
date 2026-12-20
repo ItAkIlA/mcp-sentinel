@@ -38,3 +38,13 @@ services:
       LAB_PORT: "9100"
     ports:
       - "127.0.0.1:9102:9100"
+
+  injectable:
+    build:
+      context: ..
+      dockerfile: lab/Dockerfile
+    environment:
+      LAB_SERVER: injectable
+      LAB_PORT: "9100"
+    ports:
+      - "127.0.0.1:9103:9100"

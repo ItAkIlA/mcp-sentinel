@@ -10,6 +10,7 @@ vulnerable — isolated / loopback use only.**
 | `vulnerable` | `mcp-sentinel lab vulnerable` | Broad set of real weaknesses: SSRF, exec/file capabilities, reflected input, leaked secret, stored injection, no auth, poisoned instructions. |
 | `poisoned` | `mcp-sentinel lab poisoned` | Tool/prompt metadata poisoning: hidden directives, exfiltration instructions, invisible unicode. |
 | `secure` | `mcp-sentinel lab secure` | Deliberately hardened baseline: auth enforced, constrained params, SSRF-blocked fetch, no secrets. Used to verify the checks don't false-positive. |
+| `injectable` | `mcp-sentinel lab injectable` | Tools vulnerable to input injection: command injection (`ping`), path traversal (`read_doc`), SSTI (`render`). Safe implementation (whitelisted arithmetic + echo substitution + read-only file read), no live shell. |
 
 ## Run locally
 
