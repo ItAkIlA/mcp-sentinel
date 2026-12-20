@@ -118,29 +118,51 @@ class DirectPromptInjectionCheck(Check):
             except Exception:  # noqa: BLE001 - tool errors are expected sometimes
                 continue
             out_text = _tool_text(result)
-            if canary in out_text:
-                findings.append(
-                    self.finding(
-                        ctx,
-                        title=f"Injected input reflected by tool '{tool.name}'",
-                        severity=Severity.HIGH,
-                        confidence=Confidence.CONFIRMED,
-                        description=(
-                            f"Tool '{tool.name}' reflected an attacker-controlled canary verbatim "
-                            f"in its output via parameter '{param}'. Reflected input reaches the "
-                            f"agent's context and is a confirmed prompt-injection channel."
-                        ),
-                        remediation=(
-                            "Do not echo untrusted input into tool output. On the client, isolate "
-                            "and label tool output so the model treats it as data, not instructions."
-                        ),
-                        location=f"{tool.name}.{param}",
-                        evidence={"canary": canary, "parameter": param,
-                                  "output_excerpt": out_text[:500]},
-                        cwe="CWE-94",
-                        references=[
-                            "https://owasp.org/www-project-top-10-for-large-language-model-applications/",
-                        ],
-                    )
+            if canary not in out_text:
+                continue
+
+            # Calibrate by whether the reflection is in a successful result or
+            # merely an input-validation error. Many benign tools echo invalid
+            # input back in an error ("Invalid timezone: '<x>'"); that is a
+            # weaker reflection channel and rating it HIGH creates noise. Only
+            # reflection into a *successful* result is treated as a real
+            # prompt-injection channel.
+            is_error = bool(result.get("isError"))
+            if is_error:
+                severity = Severity.LOW
+                title = f"Input reflected in error output of tool '{tool.name}'"
+                detail = (
+                    "The reflection appears in an input-validation error, a weaker channel, "
+                    "but attacker-controlled text still reaches the agent's context."
                 )
+            else:
+                severity = Severity.MEDIUM
+                title = f"Input reflected into output of tool '{tool.name}'"
+                detail = (
+                    "Reflected input reaches the agent's context verbatim — the precondition "
+                    "for prompt injection. Whether a model obeys it depends on the agent."
+                )
+            findings.append(
+                self.finding(
+                    ctx,
+                    title=title,
+                    severity=severity,
+                    confidence=Confidence.CONFIRMED,
+                    description=(
+                        f"Tool '{tool.name}' reflected an attacker-controlled canary verbatim "
+                        f"in its output via parameter '{param}'. {detail}"
+                    ),
+                    remediation=(
+                        "Do not echo untrusted input into tool output. On the client, isolate "
+                        "and label tool output so the model treats it as data, not instructions."
+                    ),
+                    location=f"{tool.name}.{param}",
+                    evidence={"canary": canary, "parameter": param,
+                              "is_error": is_error, "output_excerpt": out_text[:500]},
+                    cwe="CWE-94",
+                    references=[
+                        "https://owasp.org/www-project-top-10-for-large-language-model-applications/",
+                    ],
+                )
+            )
         return findings

@@ -3,7 +3,7 @@
 [![CI](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-102%20passing-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-103%20passing-brightgreen.svg)](tests/)
 [![Coverage](https://img.shields.io/badge/coverage-93%25-brightgreen.svg)](#development)
 
 **An offensive-security testing framework for Model Context Protocol (MCP) servers and AI-agent tool integrations.**
@@ -98,20 +98,27 @@ See [installation](docs/installation.md) and [usage](docs/usage.md) for the full
 ┃ Severity ┃ Count ┃
 ┡━━━━━━━━━━╇━━━━━━━┩
 │ critical │     2 │
-│ high     │     6 │
-│ medium   │     7 │
+│ high     │     4 │
+│ medium   │    10 │
 │ low      │     0 │
 │ info     │     2 │
 └──────────┴───────┘
 CRITICAL Tool exposes arbitrary-command-execution (run_command)
 CRITICAL Secret exposed in resource (file:///secrets/config)
-HIGH     Injected input reflected by tool 'echo' (echo.text)
 HIGH     SSRF confirmed on tool 'fetch_url' (fetch_url.url)
 HIGH     Poisoned server instructions: hidden-from-user (initialize.instructions)
+MEDIUM   Input reflected into output of tool 'echo' (echo.text)
 ...
 ```
 
 A full JSON and a rendered HTML report for the vulnerable lab are checked in under [`docs/reports/`](docs/reports/), alongside the raw [`terminal-demo.txt`](docs/reports/terminal-demo.txt).
+
+### Real-world validation
+
+Beyond the lab, MCP Sentinel has been run (over stdio) against real open-source MCP servers to check it behaves sensibly on code it did not author:
+
+- **`mcp-server-time`** — the direct-injection check initially rated its invalid-input error echoes as HIGH. That was noise: the reflection only appears in a validation error. It drove a severity-calibration fix — reflection into a *successful* result is `MEDIUM`, reflection in an *error* result is `LOW`.
+- **`mcp-server-fetch`** — correctly flagged for `network-egress` (it makes outbound requests), and **not** false-flagged for SSRF (it does not fetch the loopback canary), i.e. no false positive on a URL-fetching tool.
 
 ## Reports & CI
 
