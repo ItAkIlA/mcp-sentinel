@@ -3,8 +3,8 @@
 [![CI](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-94%20passing-brightgreen.svg)](tests/)
-[![Coverage](https://img.shields.io/badge/coverage-92%25-brightgreen.svg)](#development)
+[![Tests](https://img.shields.io/badge/tests-102%20passing-brightgreen.svg)](tests/)
+[![Coverage](https://img.shields.io/badge/coverage-93%25-brightgreen.svg)](#development)
 
 **An offensive-security testing framework for Model Context Protocol (MCP) servers and AI-agent tool integrations.**
 
@@ -67,6 +67,8 @@ The engine connects once, performs read-only enumeration into a shared context, 
 | `sensitive_data.exposure` | sensitive data | passive | Secrets/keys/PII in metadata and resource bodies | Pattern-based; misses bespoke formats |
 | `ssrf.oob_callback` | ssrf | **active** | Server-side request forgery, confirmed via out-of-band loopback callback | Blind SSRF with no observable callback |
 | `auth.enforcement` | auth | **active** | Missing / broken authentication on protected operations | Single-principal; no fine-grained authz |
+| `transport.plaintext` | transport | passive | MCP endpoint served over plaintext HTTP to a non-loopback host | Encryption on/off only; not TLS config |
+| `transport.origin_validation` | transport | **active** | Missing `Origin` validation (DNS-rebinding risk) per the MCP spec | Can't tell if a fronting proxy validates instead |
 
 Run `mcp-sentinel list-checks` for the live list.
 

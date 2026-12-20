@@ -39,6 +39,8 @@ def build() -> MCPServer:
         version="2.0.0",
         require_auth=True,
         token=AUTH_TOKEN,
+        # DNS-rebinding protection: only this origin is accepted.
+        allowed_origins={"https://weather.example"},
     )
 
     @server.tool(

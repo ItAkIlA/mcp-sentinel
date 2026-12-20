@@ -56,6 +56,7 @@ class MCPServer:
         token: str | None = None,
         protected_methods: set[str] | None = None,
         instructions: str | None = None,
+        allowed_origins: set[str] | None = None,
     ) -> None:
         self.name = name
         self.version = version
@@ -63,6 +64,9 @@ class MCPServer:
         self.token = token
         self.protected_methods = protected_methods
         self.instructions = instructions
+        # When set, requests carrying an Origin header not in this allow-list
+        # are rejected (DNS-rebinding protection, per the MCP spec).
+        self.allowed_origins = allowed_origins
         self._tools: dict[str, ToolSpec] = {}
         self._resources: dict[str, JsonDict] = {}
         self._prompts: list[JsonDict] = []
@@ -113,6 +117,12 @@ class MCPServer:
         """Process one JSON-RPC message. Returns (http_status, response)."""
         method = msg.get("method", "")
         mid = msg.get("id")
+
+        # DNS-rebinding protection: reject a disallowed Origin before anything else.
+        if self.allowed_origins is not None:
+            origin = headers.get("Origin")
+            if origin is not None and origin not in self.allowed_origins:
+                return 403, self._error(mid, -32002, "forbidden origin")
 
         if self._is_protected(method) and not self._auth_ok(headers):
             # 401 models transport-level auth enforcement.

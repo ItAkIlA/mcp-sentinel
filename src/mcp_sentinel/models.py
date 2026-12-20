@@ -82,6 +82,7 @@ class Category(str, enum.Enum):
     SENSITIVE_DATA = "sensitive_data_exposure"
     SSRF = "ssrf"
     AUTH = "authentication_authorization"
+    TRANSPORT = "transport_security"
 
 
 class Transport(str, enum.Enum):

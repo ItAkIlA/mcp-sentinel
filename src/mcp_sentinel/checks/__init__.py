@@ -12,6 +12,7 @@ from mcp_sentinel.checks import (  # noqa: F401
     sensitive_data,
     ssrf,
     tool_poisoning,
+    transport,
 )
 
 __all__ = [
@@ -22,4 +23,5 @@ __all__ = [
     "sensitive_data",
     "ssrf",
     "tool_poisoning",
+    "transport",
 ]
