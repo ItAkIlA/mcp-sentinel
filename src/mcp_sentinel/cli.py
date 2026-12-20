@@ -84,6 +84,7 @@ def _build_target(
     token: str | None,
     authorized: bool,
     oauth: OAuthConfig | None = None,
+    oob_url: str | None = None,
 ) -> Target:
     if url and stdio:
         console.print("[red]Provide either --url or --stdio, not both.[/]")
@@ -91,7 +92,7 @@ def _build_target(
     if url:
         return Target(
             name=name or url, transport=Transport.HTTP, url=url,
-            auth_token=token, oauth=oauth, authorized=authorized,
+            auth_token=token, oauth=oauth, oob_url=oob_url, authorized=authorized,
         )
     if stdio:
         import shlex
@@ -158,6 +159,8 @@ def scan(
     oauth_client_id: Optional[str] = typer.Option(None, help="OAuth client id."),
     oauth_client_secret: Optional[str] = typer.Option(None, help="OAuth client secret."),
     oauth_scope: Optional[str] = typer.Option(None, help="OAuth scope (optional)."),
+    oob_url: Optional[str] = typer.Option(
+        None, help="External OOB collaborator URL (interactsh/Burp) for remote SSRF testing."),
     authorized: bool = typer.Option(
         False, "--authorized",
         help="Attest that active testing of the target is authorized (enables active checks).",
@@ -190,7 +193,8 @@ def scan(
                 token_url=oauth_token_url, client_id=oauth_client_id,
                 client_secret=oauth_client_secret, scope=oauth_scope,
             )
-        targets = [_build_target(url, stdio, name, token, authorized, oauth=oauth_cfg)]
+        targets = [_build_target(url, stdio, name, token, authorized,
+                                 oauth=oauth_cfg, oob_url=oob_url)]
 
     inc = include.split(",") if include else None
     exc = exclude.split(",") if exclude else None

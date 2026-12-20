@@ -71,9 +71,25 @@ on expiry or a `401`. The interactive authorization-code flow is not supported
 ### Authorization
 
 Active checks (`ssrf.oob_callback`, `prompt_injection.direct`,
-`auth.enforcement`) run **only** with `--authorized`, your attestation that you
-are permitted to test the target. Without it, only passive checks run and
-active ones are reported as skipped.
+`auth.enforcement`, `transport.origin_validation`) run **only** with
+`--authorized`, your attestation that you are permitted to test the target.
+Without it, only passive checks run and active ones are reported as skipped.
+
+### Remote SSRF (external out-of-band)
+
+A remote target cannot reach the local loopback canary, so for SSRF against a
+remote endpoint, point the check at an external collaborator you control
+(interactsh, Burp Collaborator):
+
+```bash
+mcp-sentinel scan --url https://mcp.example.com/mcp --authorized \
+    --include ssrf.oob_callback \
+    --oob-url https://YOUR-ID.oast.fun
+```
+
+The check sends token-tagged payloads to URL-accepting tools. It cannot observe
+the callback itself, so findings are `TENTATIVE` and carry a correlation token
+— confirm SSRF by checking your collaborator for an interaction from that token.
 
 ### Selecting checks
 

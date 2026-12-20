@@ -129,6 +129,14 @@ class Target(BaseModel):
     oauth: OAuthConfig | None = Field(
         None, description="OAuth 2.1 client-credentials settings (http transport)."
     )
+    oob_url: str | None = Field(
+        None,
+        description=(
+            "External out-of-band collaborator base URL (e.g. interactsh / Burp "
+            "Collaborator). When set, the SSRF check sends token-tagged payloads here "
+            "for remote targets; confirmation is verified manually on the collaborator."
+        ),
+    )
     headers: dict[str, str] = Field(default_factory=dict)
 
     authorized: bool = Field(
