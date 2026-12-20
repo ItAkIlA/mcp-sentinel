@@ -15,7 +15,7 @@ from mcp_sentinel import __version__
 from mcp_sentinel.config import ConfigError, load_targets
 from mcp_sentinel.engine import Engine
 from mcp_sentinel.logging import configure_logging
-from mcp_sentinel.models import ScanResult, Severity, Target, Transport
+from mcp_sentinel.models import OAuthConfig, ScanResult, Severity, Target, Transport
 from mcp_sentinel.registry import all_checks, instantiate
 from mcp_sentinel.reporting import write_html_report, write_json_report
 
@@ -83,6 +83,7 @@ def _build_target(
     name: str | None,
     token: str | None,
     authorized: bool,
+    oauth: OAuthConfig | None = None,
 ) -> Target:
     if url and stdio:
         console.print("[red]Provide either --url or --stdio, not both.[/]")
@@ -90,7 +91,7 @@ def _build_target(
     if url:
         return Target(
             name=name or url, transport=Transport.HTTP, url=url,
-            auth_token=token, authorized=authorized,
+            auth_token=token, oauth=oauth, authorized=authorized,
         )
     if stdio:
         import shlex
@@ -151,7 +152,12 @@ def scan(
     stdio: Optional[str] = typer.Option(None, help="Command to launch a stdio MCP server."),
     config: Optional[Path] = typer.Option(None, help="JSON config with one or more targets."),
     name: Optional[str] = typer.Option(None, help="Target name (for single-target mode)."),
-    token: Optional[str] = typer.Option(None, help="Bearer token (http)."),
+    token: Optional[str] = typer.Option(None, help="Static bearer token (http)."),
+    oauth_token_url: Optional[str] = typer.Option(
+        None, help="OAuth token endpoint for the client-credentials grant (http)."),
+    oauth_client_id: Optional[str] = typer.Option(None, help="OAuth client id."),
+    oauth_client_secret: Optional[str] = typer.Option(None, help="OAuth client secret."),
+    oauth_scope: Optional[str] = typer.Option(None, help="OAuth scope (optional)."),
     authorized: bool = typer.Option(
         False, "--authorized",
         help="Attest that active testing of the target is authorized (enables active checks).",
@@ -172,7 +178,19 @@ def scan(
             console.print(f"[red]Config error:[/] {e}")
             raise typer.Exit(EXIT_ERROR) from None
     else:
-        targets = [_build_target(url, stdio, name, token, authorized)]
+        oauth_cfg: OAuthConfig | None = None
+        if oauth_token_url:
+            if not (oauth_client_id and oauth_client_secret):
+                console.print(
+                    "[red]--oauth-token-url requires --oauth-client-id and "
+                    "--oauth-client-secret.[/]"
+                )
+                raise typer.Exit(EXIT_ERROR)
+            oauth_cfg = OAuthConfig(
+                token_url=oauth_token_url, client_id=oauth_client_id,
+                client_secret=oauth_client_secret, scope=oauth_scope,
+            )
+        targets = [_build_target(url, stdio, name, token, authorized, oauth=oauth_cfg)]
 
     inc = include.split(",") if include else None
     exc = exclude.split(",") if exclude else None

@@ -89,6 +89,20 @@ class Transport(str, enum.Enum):
     STDIO = "stdio"
 
 
+class OAuthConfig(BaseModel):
+    """OAuth 2.1 client-credentials settings for an HTTP target.
+
+    When present, the client obtains a bearer token from ``token_url`` using
+    the client-credentials grant and uses it for MCP requests.
+    """
+
+    token_url: str = Field(..., description="OAuth token endpoint URL.")
+    client_id: str
+    client_secret: str
+    scope: str | None = None
+    audience: str | None = None
+
+
 class Target(BaseModel):
     """A single MCP server to assess.
 
@@ -109,7 +123,10 @@ class Target(BaseModel):
     )
 
     auth_token: str | None = Field(
-        None, description="Bearer token sent to the server, if any (http transport)."
+        None, description="Static bearer token sent to the server, if any (http transport)."
+    )
+    oauth: OAuthConfig | None = Field(
+        None, description="OAuth 2.1 client-credentials settings (http transport)."
     )
     headers: dict[str, str] = Field(default_factory=dict)
 

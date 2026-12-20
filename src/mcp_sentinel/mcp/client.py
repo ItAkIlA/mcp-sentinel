@@ -18,12 +18,16 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
 from mcp_sentinel.logging import get_logger
+from mcp_sentinel.mcp.oauth import OAuthToken, fetch_client_credentials_token
 from mcp_sentinel.mcp.types import MCPError, Prompt, Resource, ServerInfo, Tool
+
+if TYPE_CHECKING:
+    from mcp_sentinel.models import OAuthConfig
 
 log = get_logger("mcp.client")
 
@@ -84,17 +88,41 @@ class HTTPClient:
         auth_token: str | None = None,
         headers: dict[str, str] | None = None,
         timeout: float = 15.0,
+        oauth: OAuthConfig | None = None,
     ) -> None:
         self.url = url
         self.auth_token = auth_token
         self.extra_headers = headers or {}
         self.timeout = timeout
+        self.oauth = oauth
+        self._oauth_token: OAuthToken | None = None
         self._id = 0
         self.server_info: ServerInfo | None = None
         self.last_status: int | None = None
         # Streamable HTTP session state.
         self.session_id: str | None = None
         self.negotiated_protocol: str | None = None
+
+    def _oauth_access_token(self, force_refresh: bool = False) -> str | None:
+        """Return a valid OAuth bearer token, fetching/refreshing as needed."""
+        if self.oauth is None:
+            return None
+        if force_refresh or self._oauth_token is None or self._oauth_token.expired:
+            self._oauth_token = fetch_client_credentials_token(
+                token_url=self.oauth.token_url,
+                client_id=self.oauth.client_id,
+                client_secret=self.oauth.client_secret,
+                scope=self.oauth.scope,
+                audience=self.oauth.audience,
+                timeout=self.timeout,
+            )
+        return self._oauth_token.access_token
+
+    def _default_token(self) -> str | None:
+        """The token used when a call does not override it: OAuth if configured."""
+        if self.oauth is not None:
+            return self._oauth_access_token()
+        return self.auth_token
 
     # -- transport ------------------------------------------------------
     def _next_id(self) -> int:
@@ -153,7 +181,7 @@ class HTTPClient:
         return messages[-1] if messages else {}
 
     def _post(self, payload: dict[str, Any], auth_token: str | None = "__default__") -> Any:
-        token = self.auth_token if auth_token == "__default__" else auth_token
+        token = self._default_token() if auth_token == "__default__" else auth_token
         headers = self._build_headers(token)
 
         data = json.dumps(payload).encode("utf-8")
@@ -215,6 +243,16 @@ class HTTPClient:
             "params": params or {},
         }
         resp = self._post(payload, auth_token=auth_token)
+        # If an OAuth-authenticated request is rejected as unauthorized, the
+        # token may have expired/been revoked: refresh once and retry.
+        if (
+            isinstance(resp, dict)
+            and resp.get("__http_error__") == 401
+            and self.oauth is not None
+            and auth_token == "__default__"
+        ):
+            self._oauth_access_token(force_refresh=True)
+            resp = self._post(payload, auth_token=auth_token)
         if isinstance(resp, dict) and "__http_error__" in resp:
             raise MCPError(
                 f"HTTP {resp['__http_error__']} for {method}",

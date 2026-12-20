@@ -34,6 +34,7 @@ def build_client(target: Target, timeout: float = 15.0):
             auth_token=target.auth_token,
             headers=target.headers,
             timeout=timeout,
+            oauth=target.oauth,
         )
     return StdioClient(command=target.command or [], timeout=timeout)
 

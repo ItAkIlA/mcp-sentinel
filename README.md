@@ -125,7 +125,7 @@ MCP Sentinel reports **evidence for human review, not proof of exploitability**.
 - `prompt_injection.direct` confirms that input is *reflected* into the agent's context — the precondition for injection — not that a downstream model obeys it (that depends on the agent).
 - `ssrf.oob_callback` confirms SSRF only when the server reaches the loopback canary; fully blind SSRF is out of scope.
 - `auth.enforcement` authenticates as a single operator; it does not test cross-principal authorization, token scopes, or network-layer auth.
-- The HTTP client implements the Streamable HTTP transport (JSON + SSE responses, session id, protocol-version header) and is interop-tested against the official MCP Python SDK. It does **not** yet implement: the MCP OAuth 2.1 authorization flow (only static bearer tokens), server-initiated streams over a standalone `GET` SSE channel, or stream resumability / event-store replay. Servers requiring OAuth or those behaviours are out of scope for now.
+- The HTTP client implements the Streamable HTTP transport (JSON + SSE responses, session id, protocol-version header) and is interop-tested against the official MCP Python SDK. For OAuth it supports the **client-credentials grant** (machine-to-machine: token caching, auto-refresh on expiry/401) and static bearer tokens. It does **not** implement the interactive authorization-code + PKCE flow (which needs a human/browser and doesn't fit an automated scanner), server-initiated streams over a standalone `GET` SSE channel, or stream resumability / event-store replay.
 
 Each check documents what it detects *and cannot detect* in its module docstring and in the `list-checks` output.
 

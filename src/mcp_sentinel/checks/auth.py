@@ -52,7 +52,7 @@ class AuthCheck(Check):
             ]
 
         client = ctx.client
-        token_configured = bool(ctx.target.auth_token)
+        token_configured = bool(ctx.target.auth_token or ctx.target.oauth)
 
         # Probe without credentials.
         unauth_ok = False

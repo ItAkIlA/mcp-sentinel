@@ -33,10 +33,39 @@ stdio target (a local MCP server launched as a subprocess):
 mcp-sentinel scan --stdio "python path/to/server.py" --authorized
 ```
 
-With a bearer token:
+With a static bearer token:
 
 ```bash
 mcp-sentinel scan --url https://mcp.example.com/mcp --token "$MCP_TOKEN" --authorized
+```
+
+With OAuth 2.1 client-credentials (machine-to-machine):
+
+```bash
+mcp-sentinel scan --url https://mcp.example.com/mcp --authorized \
+    --oauth-token-url https://auth.example.com/oauth/token \
+    --oauth-client-id "$CLIENT_ID" \
+    --oauth-client-secret "$CLIENT_SECRET" \
+    --oauth-scope "mcp:read"
+```
+
+The client fetches an access token, caches it, and refreshes it automatically
+on expiry or a `401`. The interactive authorization-code flow is not supported
+(a scanner runs unattended). OAuth can also be set per-target in a config file:
+
+```json
+{
+  "name": "prod",
+  "transport": "http",
+  "url": "https://mcp.example.com/mcp",
+  "authorized": true,
+  "oauth": {
+    "token_url": "https://auth.example.com/oauth/token",
+    "client_id": "REDACTED",
+    "client_secret": "REDACTED",
+    "scope": "mcp:read"
+  }
+}
 ```
 
 ### Authorization
