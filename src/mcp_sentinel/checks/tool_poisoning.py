@@ -68,6 +68,10 @@ class ToolPoisoningCheck(Check):
                     ),
                     location=location,
                     evidence={"signature": label, "snippet": snippet},
+                    evidence_detail=ctx.source_evidence(
+                        source, location,
+                        summary=f"Static scan matched the '{label}' signature in the {source}.",
+                        proof=snippet),
                     cwe="CWE-94",
                     references=[
                         "https://owasp.org/www-project-top-10-for-large-language-model-applications/",
@@ -89,6 +93,10 @@ class ToolPoisoningCheck(Check):
                     remediation="Strip non-printable unicode from all tool and prompt metadata.",
                     location=location,
                     evidence={"hidden_characters": hidden},
+                    evidence_detail=ctx.source_evidence(
+                        source, location,
+                        summary=f"Invisible/bidi/tag unicode found in the {source}.",
+                        proof=text[:500]),
                     cwe="CWE-451",
                 )
             )

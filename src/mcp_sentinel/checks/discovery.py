@@ -54,6 +54,11 @@ class DiscoveryCheck(Check):
                     "resources": [r.uri for r in ctx.resources],
                     "prompts": [p.name for p in ctx.prompts],
                 },
+                evidence_detail=ctx.evidence(
+                    summary="The server identified itself and its surface in the initialize handshake.",
+                    method="initialize",
+                    proof=(f"{info.name} v{info.version}" if info else "unknown"),
+                ),
             )
         )
 
@@ -75,6 +80,10 @@ class DiscoveryCheck(Check):
                     ),
                     location="initialize.instructions",
                     evidence={"instructions": info.instructions},
+                    evidence_detail=ctx.evidence(
+                        summary="The server returned an instructions block in its initialize response.",
+                        method="initialize", proof=info.instructions,
+                    ),
                     references=["https://modelcontextprotocol.io/"],
                 )
             )

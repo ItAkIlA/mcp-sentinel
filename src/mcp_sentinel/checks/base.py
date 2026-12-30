@@ -4,15 +4,24 @@ from __future__ import annotations
 
 import abc
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Union
+from typing import TYPE_CHECKING, Any, Union
 
 from mcp_sentinel.mcp.types import Prompt, Resource, ServerInfo, Tool
-from mcp_sentinel.models import Category, Finding, Target
+from mcp_sentinel.models import Category, Evidence, Finding, Target, build_evidence
 
 if TYPE_CHECKING:
     from mcp_sentinel.mcp.client import HTTPClient, StdioClient
 
 MCPClientT = Union["HTTPClient", "StdioClient"]
+
+# Passive metadata findings map to the enumeration call that surfaced them.
+_SOURCE_METHOD = {
+    "resource": "resources/read",
+    "tool description": "tools/list",
+    "prompt description": "prompts/list",
+    "prompt": "prompts/list",
+    "server instructions": "initialize",
+}
 
 
 @dataclass
@@ -55,6 +64,28 @@ class CheckContext:
             text = ""
         self._resource_cache[uri] = text
         return text
+
+    def evidence(self, *, summary: str, payload: Any = None, proof: str | None = None,
+                 method: str | None = None, needle: str | None = None,
+                 exchanges: list[Any] | None = None) -> Evidence:
+        """Bind redacted evidence to recorded exchange(s).
+
+        With no explicit ``exchanges``, the most recent recorded exchange that
+        matches ``method``/``needle`` is used: the probe or enumeration call
+        that produced the observation.
+        """
+        chosen = exchanges
+        if chosen is None:
+            match = self.client.recorder.last_matching(method, needle)
+            chosen = [match] if match is not None else []
+        return build_evidence(self.target, chosen, summary=summary, payload=payload, proof=proof)
+
+    def source_evidence(self, source: str, location: str, *, summary: str,
+                        proof: str | None = None) -> Evidence:
+        """Evidence for a passive metadata finding, mapped to its enumeration call."""
+        method = _SOURCE_METHOD.get(source)
+        needle = location if method == "resources/read" else None
+        return self.evidence(summary=summary, method=method, needle=needle, proof=proof)
 
 
 class Check(abc.ABC):

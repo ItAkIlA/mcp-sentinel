@@ -55,6 +55,10 @@ class SensitiveDataCheck(Check):
                     ),
                     location=location,
                     evidence={"matches": secrets},
+                    evidence_detail=ctx.source_evidence(
+                        source, location,
+                        summary=f"{len(secrets)} credential-like value(s) found in the {source}.",
+                        proof=None),
                     cwe="CWE-200",
                     references=["https://cwe.mitre.org/data/definitions/200.html"],
                 )
@@ -73,6 +77,9 @@ class SensitiveDataCheck(Check):
                     remediation="Remove or mask PII from server-exposed content.",
                     location=location,
                     evidence={"matches": pii},
+                    evidence_detail=ctx.source_evidence(
+                        source, location,
+                        summary=f"{len(pii)} PII value(s) found in the {source}.", proof=None),
                     cwe="CWE-359",
                 )
             )

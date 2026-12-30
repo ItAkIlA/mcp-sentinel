@@ -3,7 +3,7 @@
 [![CI](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-161%20passing-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-278%20passing-brightgreen.svg)](tests/)
 [![Coverage](https://img.shields.io/badge/coverage-93%25-brightgreen.svg)](#development)
 
 **An offensive-security testing framework for Model Context Protocol (MCP) servers and AI-agent tool integrations.**
@@ -112,7 +112,7 @@ MEDIUM   Input reflected into output of tool 'echo' (echo.text)
 ...
 ```
 
-A full JSON and a rendered HTML report for the vulnerable lab are checked in under [`docs/reports/`](docs/reports/), alongside the raw [`terminal-demo.txt`](docs/reports/terminal-demo.txt).
+A full JSON and a rendered HTML report for the vulnerable lab are checked in under [`docs/reports/`](docs/reports/), alongside the raw [`terminal-demo.txt`](docs/reports/terminal-demo.txt). Every finding there binds to the exact JSON-RPC exchange that proves it: the HTML report shows a collapsible **Proof** block (request + response, redacted) and the JSON report carries it under `evidence_detail`.
 
 ### Real-world validation
 
@@ -144,7 +144,7 @@ Each check documents what it detects *and cannot detect* in its module docstring
 
 ```bash
 pip install -e ".[dev]"
-pytest            # 161 tests, run checks against the lab
+pytest            # 278 tests, run checks against the lab
 ruff check .
 mypy src
 ```

@@ -26,19 +26,42 @@ log = get_logger("checks.safety")
 # Acronym runs, capitalised words and lowercase words; everything else separates.
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 
-# Verbs with their inflections, matched against one whole lowercase word.
-_SIDE_EFFECT = re.compile(
+
+def tokens(*parts: str) -> set[str]:
+    """Lowercase word tokens across ``parts``.
+
+    Splits snake_case, kebab-case and camelCase: ``delete_file``, ``deleteFile``
+    and ``delete-file`` all yield ``{"delete", "file"}``. This is the single
+    source of truth for breaking an identifier into the words it is made of, so
+    every check that reasons about what a tool *name* means shares one notion of
+    it (a word-boundary regex cannot, because ``_`` is itself a word character).
+    """
+    out: set[str] = set()
+    for part in parts:
+        out.update(match.lower() for match in _WORD.findall(part))
+    return out
+
+
+# Verbs with their inflections, matched against one whole lowercase word. The
+# public groups are also what ``excessive_permissions`` reports on, so a verb
+# added here reaches both the filter and the report.
+WRITE_VERBS = r"write|writes|writing|wrote|written"
+DESTRUCTIVE_VERBS = (
     r"delet(e|es|ed|ing|ion)|remov(e|es|ed|ing|al)|drop(s|ped|ping)?|unlink(s|ed|ing)?|"
     r"destroy(s|ed|ing)?|truncat(e|es|ed|ing)|eras(e|es|ed|ing)|wip(e|es|ed|ing)|"
-    r"purg(e|es|ed|ing)|(over)?(write|writes|writing|wrote|written)|"
+    rf"purg(e|es|ed|ing)|over({WRITE_VERBS})"
+)
+EXECUTION_VERBS = r"exec(s|ute|utes|uted|uting)?|run(s|ning)?"
+COMMAND_WORDS = r"shells?|commands?|cmds?"
+
+_SIDE_EFFECT = re.compile(
+    rf"{DESTRUCTIVE_VERBS}|{WRITE_VERBS}|"
     r"sends?|sending|sent|e?mail(s|ed|ing)?|pay(s|ing|ment|ments)?|paid|"
     r"transfer(s|red|ring)?|purchas(e|es|ed|ing)|buy(s|ing)?|publish(es|ed|ing)?|"
     r"post(s|ed|ing)?|reset(s|ting)?|revok(e|es|ed|ing)|disabl(e|es|ed|ing)|"
     r"updat(e|es|ed|ing)|creat(e|es|ed|ing)|modif(y|ies|ied|ying)"
 )
-_EXECUTION = re.compile(
-    r"exec(s|ute|utes|uted|uting)?|shells?|commands?|cmds?|run(s|ning)?"
-)
+_EXECUTION = re.compile(rf"{EXECUTION_VERBS}|{COMMAND_WORDS}")
 
 # Verbs unambiguous enough to match as a prefix of an unseparated name such as
 # "deletefile". Short ones (post, pay, run, ...) are excluded: they would block
@@ -50,8 +73,7 @@ _NAME_PREFIX = re.compile(
 
 
 def _mentions(tool: Tool, pattern: re.Pattern[str]) -> bool:
-    words = _WORD.findall(f"{tool.name} {tool.description}")
-    return any(pattern.fullmatch(w.lower()) for w in words)
+    return any(pattern.fullmatch(word) for word in tokens(tool.name, tool.description))
 
 
 def has_side_effects(tool: Tool) -> bool:
