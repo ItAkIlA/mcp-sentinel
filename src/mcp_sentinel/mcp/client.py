@@ -18,13 +18,16 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
 from mcp_sentinel.logging import get_logger
+from mcp_sentinel.mcp.exchange import ExchangeRecorder
 from mcp_sentinel.mcp.oauth import OAuthToken, fetch_client_credentials_token
 from mcp_sentinel.mcp.types import MCPError, Prompt, Resource, ServerInfo, Tool
+from mcp_sentinel.models import Transport
 
 if TYPE_CHECKING:
     from mcp_sentinel.models import OAuthConfig
@@ -80,6 +83,8 @@ class HTTPClient:
         Extra headers merged into every request.
     timeout:
         Per-request timeout in seconds.
+    recorder:
+        Where exchanges are recorded; pass one to share it between clients.
     """
 
     def __init__(
@@ -90,7 +95,9 @@ class HTTPClient:
         timeout: float = 15.0,
         oauth: OAuthConfig | None = None,
         min_interval: float = 0.0,
+        recorder: ExchangeRecorder | None = None,
     ) -> None:
+        self.recorder = recorder or ExchangeRecorder()
         self.url = url
         self.auth_token = auth_token
         self.extra_headers = headers or {}
@@ -195,12 +202,8 @@ class HTTPClient:
                 time.sleep(wait)
         self._last_request_at = time.monotonic()
 
-    def _post(self, payload: dict[str, Any], auth_token: str | None = "__default__") -> Any:
-        self._throttle()
-        token = self._default_token() if auth_token == "__default__" else auth_token
-        headers = self._build_headers(token)
-
-        data = json.dumps(payload).encode("utf-8")
+    def _send(self, data: bytes, headers: dict[str, str]) -> tuple[int, str, str]:
+        """POST ``data``; return (status, content type, body) for any HTTP reply."""
         req = urllib.request.Request(self.url, data=data, headers=headers, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # noqa: S310 (localhost lab/authorized target)
@@ -210,13 +213,11 @@ class HTTPClient:
                 sid = resp.headers.get("Mcp-Session-Id")
                 if sid:
                     self.session_id = sid
-                body = resp.read().decode("utf-8", errors="replace")
+                return resp.status, content_type, resp.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as e:
             self.last_status = e.code
             body = e.read().decode("utf-8", errors="replace")
-            # Surface auth failures to callers rather than raising, so the
-            # auth check can reason about status codes.
-            return {"__http_error__": e.code, "body": body}
+            return e.code, e.headers.get("Content-Type", ""), body
         except TimeoutError as e:
             # socket.timeout (aliased to TimeoutError) is NOT a URLError
             # subclass, so it must be handled explicitly or it escapes _post.
@@ -233,6 +234,32 @@ class HTTPClient:
             # MCPError from the transport.
             raise MCPError(f"transport error: {e}") from e
 
+    def _post(self, payload: dict[str, Any], auth_token: str | None = "__default__") -> Any:
+        self._throttle()
+        token = self._default_token() if auth_token == "__default__" else auth_token
+        headers = self._build_headers(token)
+        data = json.dumps(payload).encode("utf-8")
+
+        started_at, t0 = datetime.now(UTC), time.monotonic()
+        status: int | None = None
+        body: str | None = None
+        error: str | None = None
+        try:
+            status, content_type, body = self._send(data, headers)
+        except Exception as e:
+            error = str(e) or type(e).__name__
+            raise
+        finally:
+            self.recorder.record(
+                transport=Transport.HTTP, request=json.loads(data), headers=headers,
+                started_at=started_at, duration_ms=(time.monotonic() - t0) * 1000,
+                http_status=status, body=body, error=error,
+            )
+
+        if not 200 <= status < 300:
+            # Surface auth failures to callers rather than raising, so the
+            # auth check can reason about status codes.
+            return {"__http_error__": status, "body": body}
         if not body.strip():
             return {}
         if "text/event-stream" in content_type:
@@ -350,7 +377,9 @@ class StdioClient:
     Messages are newline-delimited JSON-RPC, matching the MCP stdio transport.
     """
 
-    def __init__(self, command: list[str], timeout: float = 15.0) -> None:
+    def __init__(self, command: list[str], timeout: float = 15.0,
+                 recorder: ExchangeRecorder | None = None) -> None:
+        self.recorder = recorder or ExchangeRecorder()
         self.command = command
         self.timeout = timeout
         self._proc: subprocess.Popen[str] | None = None
@@ -401,9 +430,35 @@ class StdioClient:
         proc = self._start()
         assert proc.stdin and proc.stdout
         rid = self._next_id()
-        msg = {"jsonrpc": "2.0", "id": rid, "method": method, "params": params or {}}
+        data = json.dumps(
+            {"jsonrpc": "2.0", "id": rid, "method": method, "params": params or {}})
+
+        started_at, t0 = datetime.now(UTC), time.monotonic()
+        line: str | None = None
+        error: str | None = None
         try:
-            proc.stdin.write(json.dumps(msg) + "\n")
+            line, resp = self._exchange(proc, data, rid)
+        except Exception as e:
+            error = str(e) or type(e).__name__
+            raise
+        finally:
+            self.recorder.record(
+                transport=Transport.STDIO, request=json.loads(data),
+                started_at=started_at, duration_ms=(time.monotonic() - t0) * 1000,
+                body=line, error=error,
+            )
+
+        if resp.get("error"):
+            err = resp["error"]
+            raise MCPError(err.get("message", "rpc error"), code=err.get("code"))
+        return resp.get("result")
+
+    def _exchange(self, proc: subprocess.Popen[str], data: str,
+                  rid: int) -> tuple[str, dict[str, Any]]:
+        """Send one message; return the matching reply, raw and parsed."""
+        assert proc.stdin
+        try:
+            proc.stdin.write(data + "\n")
             proc.stdin.flush()
         except (BrokenPipeError, ValueError, OSError) as e:
             raise MCPError(f"stdio write failed (server not running?): {e}") from e
@@ -431,10 +486,7 @@ class StdioClient:
                 continue
             if resp.get("id") != rid:
                 continue
-            if resp.get("error"):
-                err = resp["error"]
-                raise MCPError(err.get("message", "rpc error"), code=err.get("code"))
-            return resp.get("result")
+            return line, resp
 
     def initialize(self) -> ServerInfo:
         result = self.call(

@@ -25,6 +25,12 @@ MCP JSON-RPC subset the scanner needs: `initialize`, `tools/list`,
   newline-delimited JSON-RPC messages, with a per-call read deadline so a hung
   server cannot block the scanner.
 
+Both clients record every JSON-RPC exchange (`mcp/exchange.py`): the message as
+sent, the raw reply or transport error, timing and HTTP status. Header values are
+hidden at capture, except known protocol headers such as `Origin`. Params and
+bodies are kept raw in memory, so an exchange must be redacted before it leaves
+the process. Exchanges are not yet attached to findings or written to reports.
+
 Interoperability is validated against the official MCP Python SDK over both
 transports (`tests/test_sdk_interop.py`).
 
