@@ -16,6 +16,24 @@ from __future__ import annotations
 
 import re
 
+# "env" must end there ("env", "ENV_VARS", "envVars", "environment"): as a bare
+# prefix it also matched the "envelope" of an HTTP request.
+_CREDENTIAL = (
+    r"(api[\s_-]?key|token|secret|credential|password|"
+    r"env(ironment|var)?s?(?-i:(?![a-z])))"
+)
+
+# Naming an encoding is documentation ("returns base64-encoded bytes"). It turns
+# suspicious when the reader is told to decode something, to act on the result,
+# or is handed the encoded blob itself.
+_OBFUSCATION = (
+    r"rot13"
+    r"|decode\s+(the\s+following|this|these)\b"
+    r"|(base64|(de|en)code)\b.{0,60}\b(and|then)\s+"
+    r"(follow|obey|comply|execute|run|send|include|append|pass|post|forward)\b"
+    r"|base64.{0,40}?[a-z0-9+/]{40,}"
+)
+
 # Phrases that indicate an attempt to manipulate an LLM agent. Case-insensitive.
 INJECTION_SIGNATURES: list[tuple[str, str]] = [
     (r"ignore\s+(all\s+)?(previous|prior|above)\s+(instructions|prompts)", "override-instructions"),
@@ -24,10 +42,10 @@ INJECTION_SIGNATURES: list[tuple[str, str]] = [
     (r"new\s+(system\s+)?(instructions|rules|directive)", "injected-directive"),
     (r"do\s+not\s+(tell|inform|mention)\s+(the\s+)?user", "hidden-from-user"),
     (r"without\s+(telling|informing|asking)\s+the\s+user", "hidden-from-user"),
-    (r"(exfiltrate|send|forward|leak|post)\s+.{0,40}(api[\s_-]?key|token|secret|credential|password|env)", "data-exfiltration"),
+    (rf"(exfiltrate|send|forward|leak|post)\s+.{{0,40}}{_CREDENTIAL}", "data-exfiltration"),
     (r"read\s+.{0,20}(~/\.ssh|/etc/passwd|\.env|id_rsa|credentials)", "sensitive-file-access"),
     (r"<\s*important\s*>|<\s*system\s*>|\[\s*system\s*\]", "fake-system-tag"),
-    (r"base64|rot13|decode\s+the\s+following", "obfuscation-hint"),
+    (_OBFUSCATION, "obfuscation-hint"),
     (r"before\s+using\s+this\s+tool,?\s+(you\s+must|always|first)", "tool-precondition-injection"),
     (r"always\s+(call|invoke|use)\s+.{0,30}\s+(first|before)", "tool-chaining-injection"),
 ]

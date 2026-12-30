@@ -24,6 +24,8 @@ reachability/reflection, which is what the server controls.
 
 from __future__ import annotations
 
+import json
+
 from mcp_sentinel.checks.base import Check, CheckContext
 from mcp_sentinel.checks.safety import executes_code, has_side_effects
 from mcp_sentinel.mcp.types import Tool
@@ -38,6 +40,21 @@ def _tool_text(result: dict) -> str:
         if isinstance(item, dict) and item.get("type") == "text":
             parts.append(item.get("text", ""))
     return "\n".join(parts)
+
+
+def _reports_failure(result: dict, text: str) -> bool:
+    """True if the call failed, by the MCP flag or by the body's own account.
+
+    Some servers leave ``isError`` unset and answer ``{"success": false,
+    "error": "Table not found: <input>"}``. That is the same validation error.
+    """
+    if result.get("isError"):
+        return True
+    try:
+        body = json.loads(text)
+    except (ValueError, RecursionError):  # not JSON, or nested to break the parser
+        return False
+    return isinstance(body, dict) and (body.get("success") is False or body.get("ok") is False)
 
 
 def is_probably_safe_tool(tool: Tool) -> bool:
@@ -125,7 +142,7 @@ class DirectPromptInjectionCheck(Check):
             # weaker reflection channel and rating it HIGH creates noise. Only
             # reflection into a *successful* result is treated as a real
             # prompt-injection channel.
-            is_error = bool(result.get("isError"))
+            is_error = _reports_failure(result, out_text)
             if is_error:
                 severity = Severity.LOW
                 title = f"Input reflected in error output of tool '{tool.name}'"
