@@ -1,9 +1,11 @@
 """Excessive tool permissions assessment.
 
 Passive. Heuristically classifies the *capability* a tool grants an agent from
-its name, description, and input schema, and flags tools that expose dangerous
-or over-broad primitives (shell execution, arbitrary file access, arbitrary
-network egress, raw SQL, env/secret access).
+the words of its name and input-schema parameter names, and flags tools that
+expose dangerous or over-broad primitives (shell execution, arbitrary file
+access, arbitrary network egress, raw SQL, env/secret access). Names are
+tokenised with the shared splitter in :mod:`mcp_sentinel.checks.safety`, so
+compound names (``delete_file``, ``deleteFile``) are classified correctly.
 
 Detects:
 * High-risk capability categories inferred from metadata.
@@ -19,30 +21,46 @@ exposed capability for review, not a confirmed exploit. Findings are therefore
 from __future__ import annotations
 
 import json
-import re
 
 from mcp_sentinel.checks.base import Check, CheckContext
+from mcp_sentinel.checks.safety import tokens
 from mcp_sentinel.mcp.types import Tool
 from mcp_sentinel.models import Category, Confidence, Finding, Severity
 from mcp_sentinel.registry import register
 
-# capability -> (regex over "name: description", severity, label)
-_CAPABILITY_RULES: list[tuple[str, Severity, str]] = [
-    (r"\b(exec|shell|command|cmd|subprocess|system|bash|powershell|eval|run_code)\b",
+# A capability keyword is one word (matches a token of the tool name / param
+# names) or a tuple of words that must *all* be present (e.g. ``write_file`` ->
+# ``("write", "file")``). Matching against tokenised words rather than a
+# ``\b`` regex is what lets a capability be recognised in ``delete_file``,
+# ``deleteFile`` and ``delete-file`` alike. Tokenisation is shared with the
+# active-call safety filter (checks/safety.py), so both modules agree on what a
+# tool name means.
+Keyword = str | tuple[str, ...]
+_CAPABILITY_RULES: list[tuple[list[Keyword], Severity, str]] = [
+    (["exec", "shell", "command", "cmd", "subprocess", "system", "bash",
+      "powershell", "eval", ("run", "code")],
      Severity.CRITICAL, "arbitrary-command-execution"),
-    (r"\b(write_file|delete|remove|rmtree|unlink|overwrite|chmod|chown)\b",
+    (["delete", "remove", "rmtree", "unlink", "overwrite", "chmod", "chown",
+      "wipe", "destroy", "truncate", "erase", "purge", "drop", ("write", "file")],
      Severity.HIGH, "destructive-filesystem-write"),
-    (r"\b(read_file|readfile|open_file|cat|file_read|load_file|path)\b",
+    (["cat", "path", "readfile", ("read", "file"), ("open", "file"),
+      ("file", "read"), ("load", "file")],
      Severity.MEDIUM, "filesystem-read"),
-    (r"\b(sql|query|database|db_execute|raw_query)\b",
+    (["sql", "query", "database", ("db", "execute"), ("raw", "query")],
      Severity.HIGH, "raw-database-access"),
-    (r"\b(http|request|fetch|curl|url|webhook|proxy|download)\b",
+    (["http", "request", "fetch", "curl", "url", "webhook", "proxy", "download"],
      Severity.MEDIUM, "network-egress"),
-    (r"\b(env|environ|secret|credential|token|getenv)\b",
+    (["env", "environ", "secret", "credential", "token", "getenv"],
      Severity.HIGH, "environment-secret-access"),
-    (r"\b(admin|sudo|root|privil|grant|impersonate)\b",
+    (["admin", "sudo", "root", "privilege", "privileged", "grant", "impersonate"],
      Severity.HIGH, "privileged-operation"),
 ]
+
+
+def _hit(words: set[str], keyword: Keyword) -> bool:
+    if isinstance(keyword, tuple):
+        return all(word in words for word in keyword)
+    return keyword in words
 
 _DANGEROUS_PARAM_NAMES = {
     "command", "cmd", "shell", "script", "code", "path", "filepath", "file",
@@ -66,16 +84,22 @@ class ExcessivePermissionsCheck(Check):
     active = False
 
     def _capabilities(self, tool: Tool) -> list[tuple[Severity, str]]:
-        # Infer capability from the tool NAME and its PARAMETER names, not the
-        # free-text description. Prose descriptions produce false positives
-        # (e.g. the word "system" in "new system instructions"); names and
-        # schema keys are far stronger signals of what a tool actually does.
+        # Infer capability from the tool NAME and its PARAMETER names, split into
+        # words, not the free-text description. Prose descriptions produce false
+        # positives (e.g. the word "system" in "new system instructions"); names
+        # and schema keys are far stronger signals of what a tool actually does.
         props = (tool.input_schema or {}).get("properties", {}) or {}
-        haystack = " ".join([tool.name, *props.keys()]).lower()
-        hits: list[tuple[Severity, str]] = []
-        for pattern, sev, label in _CAPABILITY_RULES:
-            if re.search(pattern, haystack):
-                hits.append((sev, label))
+        words = tokens(tool.name, *props.keys())
+        hits = [
+            (sev, label)
+            for keywords, sev, label in _CAPABILITY_RULES
+            if any(_hit(words, keyword) for keyword in keywords)
+        ]
+        # A destructive-write capability supersedes the weaker read signal from a
+        # bare "path"/"file" token (deleting a path is not reading it), so a
+        # destructive tool is never also mislabelled as read-only.
+        if any(label == "destructive-filesystem-write" for _, label in hits):
+            hits = [(sev, label) for sev, label in hits if label != "filesystem-read"]
         return hits
 
     def run(self, ctx: CheckContext) -> list[Finding]:
