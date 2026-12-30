@@ -20,11 +20,15 @@ Two modes:
   callback, so findings are ``TENTATIVE`` and carry a correlation token the
   operator verifies on the collaborator.
 
+Tools whose metadata suggests a side effect (delete/send/post/...) are never
+invoked, even if they accept a URL.
+
 Detects: server-side request forgery on URL-accepting tools.
 
 Cannot detect (local mode): SSRF that is blind with no observable side effect
 reachable by our loopback canary, or tools whose URL parameter we failed to
-identify. In external-OOB mode confirmation is manual (out of band), so a
+identify, or SSRF in a tool skipped as side-effecting. In external-OOB mode
+confirmation is manual (out of band), so a
 delivered probe is a lead, not proof.
 """
 
@@ -38,6 +42,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from mcp_sentinel.checks.base import Check, CheckContext
+from mcp_sentinel.checks.safety import has_side_effects
 from mcp_sentinel.mcp.types import Tool
 from mcp_sentinel.models import Category, Confidence, Finding, Severity
 from mcp_sentinel.registry import register
@@ -127,7 +132,9 @@ class SSRFCheck(Check):
     active = True
 
     def run(self, ctx: CheckContext) -> list[Finding]:
-        candidates = [(t, p) for t in ctx.tools for p in _url_params(t)]
+        candidates = [
+            (t, p) for t in ctx.tools if not has_side_effects(t) for p in _url_params(t)
+        ]
         if not candidates:
             return []
 

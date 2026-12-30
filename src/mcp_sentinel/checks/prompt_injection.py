@@ -24,19 +24,12 @@ reachability/reflection, which is what the server controls.
 
 from __future__ import annotations
 
-import re
-
 from mcp_sentinel.checks.base import Check, CheckContext
+from mcp_sentinel.checks.safety import executes_code, has_side_effects
 from mcp_sentinel.mcp.types import Tool
 from mcp_sentinel.models import Category, Confidence, Finding, Severity
 from mcp_sentinel.payloads.injection import DIRECT_INJECTION_PAYLOADS, find_injection_signatures
 from mcp_sentinel.registry import register
-
-_UNSAFE_TOOL = re.compile(
-    r"\b(exec|shell|command|cmd|run|write|delete|remove|drop|unlink|send|email|mail|"
-    r"pay|transfer|purchase|buy|post|publish|create|update|modify|reset)\b",
-    re.IGNORECASE,
-)
 
 
 def _tool_text(result: dict) -> str:
@@ -48,8 +41,8 @@ def _tool_text(result: dict) -> str:
 
 
 def is_probably_safe_tool(tool: Tool) -> bool:
-    """Conservative allow-list filter for active probing."""
-    return not _UNSAFE_TOOL.search(f"{tool.name} {tool.description}")
+    """Conservative filter: neither side-effecting nor command-executing."""
+    return not (has_side_effects(tool) or executes_code(tool))
 
 
 @register

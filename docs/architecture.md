@@ -80,7 +80,13 @@ Owns the scan lifecycle:
 Enumeration failure is fatal and recorded as a synthetic `engine.connect`
 result; a single check's failure is captured and never aborts the scan.
 
+Active checks that call tools must select them through `checks/safety.py`, the
+single filter for side-effecting tools.
+
 ### 5. Reporting (`mcp_sentinel.reporting`)
+
+Every output (JSON, HTML, console) is built from `ScanResult.redacted()`, a copy
+with the operator's credentials removed. New outputs must do the same.
 
 - `json_report` — serialized `ScanResult` plus a `summary` block; stable schema
   for CI and diffing.

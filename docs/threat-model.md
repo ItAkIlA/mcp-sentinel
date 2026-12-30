@@ -58,7 +58,9 @@ behalf.
 
 `CONFIRMED` findings are produced only when the framework observed the
 vulnerable behaviour directly (reflection seen, OOB callback fired, protected
-data returned without credentials). Everything else is `FIRM`/`TENTATIVE`
+data returned without credentials). A probe that merely errors (timeout, 5xx,
+rate limit) proves nothing and is reported as inconclusive (`TENTATIVE`, info).
+Everything else is `FIRM`/`TENTATIVE`
 evidence for review.
 
 ## Out of scope
@@ -73,9 +75,17 @@ evidence for review.
 ## Safety invariants
 
 - Active checks never run against a target not marked `authorized`.
-- The active prompt-injection check never invokes tools whose metadata
-  suggests a side-effecting capability (exec/write/delete/send/pay/...); it
-  only probes read-only-looking tools with harmless echo canaries.
+- Active checks never invoke tools whose name or description suggests a side
+  effect (write/delete/send/pay/...). All of them share one filter
+  (`checks/safety.py`), which splits names into words, so `delete_file`,
+  `deleteFile` and `delete-file` are treated alike. It is a heuristic over
+  server-supplied metadata: a tool that hides what it does in both its name and
+  its description can still be invoked, so authorize targets accordingly.
+- `prompt_injection.direct` additionally avoids command-executing tools
+  (exec/shell/run/...). `tool_injection.probe` does probe those, with
+  non-destructive payloads, because they are what it tests.
 - The SSRF check only directs tools at its own loopback canary; it never
   targets third-party or internal infrastructure.
 - Auth probing is limited to read-only methods (`tools/list`).
+- The operator's own credentials (tokens, headers, OAuth secret, credentials in
+  the URL or stdio command) are removed from reports and console output.

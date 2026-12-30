@@ -1,0 +1,67 @@
+"""Decide which tools active checks may invoke.
+
+Single source of truth for the "never call a side-effecting tool" invariant
+(see docs/threat-model.md). Every active check that calls tools must go
+through these helpers rather than carry its own pattern.
+
+Names are split into words first (``delete_file``, ``deleteFile`` and
+``delete-file`` all contain ``delete``). A plain ``\\b`` regex is not enough:
+``_`` is a word character, so ``\\bdelete\\b`` does not match ``delete_file``.
+
+The match is deliberately conservative: a skipped harmless tool costs
+coverage, whereas a wrongly invoked one can destroy data. It is still a
+heuristic on server-supplied metadata, so it cannot recognise a tool whose
+name and description both hide what it does.
+"""
+
+from __future__ import annotations
+
+import re
+
+from mcp_sentinel.logging import get_logger
+from mcp_sentinel.mcp.types import Tool
+
+log = get_logger("checks.safety")
+
+# Acronym runs, capitalised words and lowercase words; everything else separates.
+_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
+
+# Verbs with their inflections, matched against one whole lowercase word.
+_SIDE_EFFECT = re.compile(
+    r"delet(e|es|ed|ing|ion)|remov(e|es|ed|ing|al)|drop(s|ped|ping)?|unlink(s|ed|ing)?|"
+    r"destroy(s|ed|ing)?|truncat(e|es|ed|ing)|eras(e|es|ed|ing)|wip(e|es|ed|ing)|"
+    r"purg(e|es|ed|ing)|(over)?(write|writes|writing|wrote|written)|"
+    r"sends?|sending|sent|e?mail(s|ed|ing)?|pay(s|ing|ment|ments)?|paid|"
+    r"transfer(s|red|ring)?|purchas(e|es|ed|ing)|buy(s|ing)?|publish(es|ed|ing)?|"
+    r"post(s|ed|ing)?|reset(s|ting)?|revok(e|es|ed|ing)|disabl(e|es|ed|ing)|"
+    r"updat(e|es|ed|ing)|creat(e|es|ed|ing)|modif(y|ies|ied|ying)"
+)
+_EXECUTION = re.compile(
+    r"exec(s|ute|utes|uted|uting)?|shells?|commands?|cmds?|run(s|ning)?"
+)
+
+# Verbs unambiguous enough to match as a prefix of an unseparated name such as
+# "deletefile". Short ones (post, pay, run, ...) are excluded: they would block
+# "postgres", "payload" or "runtime".
+_NAME_PREFIX = re.compile(
+    r"(delete|remove|destroy|truncate|unlink|erase|purge|overwrite|write|send|"
+    r"transfer|purchase|publish|revoke|disable|update|create|modify)"
+)
+
+
+def _mentions(tool: Tool, pattern: re.Pattern[str]) -> bool:
+    words = _WORD.findall(f"{tool.name} {tool.description}")
+    return any(pattern.fullmatch(w.lower()) for w in words)
+
+
+def has_side_effects(tool: Tool) -> bool:
+    """True if the metadata suggests the tool changes state or contacts someone."""
+    if _NAME_PREFIX.match(tool.name.lower()) or _mentions(tool, _SIDE_EFFECT):
+        log.info("not probing tool '%s': metadata suggests a side effect", tool.name)
+        return True
+    return False
+
+
+def executes_code(tool: Tool) -> bool:
+    """True if the metadata suggests the tool runs commands or code."""
+    return _mentions(tool, _EXECUTION)

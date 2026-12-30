@@ -57,6 +57,7 @@ def main(
 
 
 def _print_summary(result: ScanResult) -> None:
+    result = result.redacted()
     counts = result.severity_counts()
     table = Table(title=f"Findings for {result.target.name}", show_lines=False)
     table.add_column("Severity")
@@ -133,7 +134,7 @@ def discover(
     """Connect to a target and print its tool/resource/prompt inventory."""
     target = _build_target(url, stdio, None, token, authorized=False)
     engine = Engine(checks=instantiate(include=["discovery.enumerate"]))
-    result = engine.scan(target)
+    result = engine.scan(target).redacted()
     if result.errors:
         console.print(f"[red]{result.errors[0]}[/]")
         raise typer.Exit(EXIT_ERROR)

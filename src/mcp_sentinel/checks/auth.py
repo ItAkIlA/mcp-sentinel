@@ -10,7 +10,8 @@ Logic (HTTP transport):
       server serves protected data without credentials). CONFIRMED / HIGH.
     * Succeeds with no token configured      -> server requires no auth at
       all. FIRM / MEDIUM.
-    * Rejected (401/403) while a token is set -> auth is enforced. INFO.
+    * Rejected (401/403)                     -> auth is enforced. INFO.
+    * Any other error (timeout, 5xx, ...)    -> inconclusive. TENTATIVE / INFO.
 
 Cannot detect: fine-grained authorization flaws between distinct principals
 (the framework authenticates as a single operator), token scope/lifetime
@@ -22,9 +23,17 @@ from __future__ import annotations
 
 from mcp_sentinel.checks.base import Check, CheckContext
 from mcp_sentinel.mcp.client import HTTPClient
-from mcp_sentinel.mcp.types import MCPError
+from mcp_sentinel.mcp.types import MCPError, is_tool_listing
 from mcp_sentinel.models import Category, Confidence, Finding, Severity, Transport
 from mcp_sentinel.registry import register
+
+
+def _is_auth_rejection(error: MCPError) -> bool:
+    """True for an explicit credentials refusal, not a timeout or server fault."""
+    message = str(error).lower()
+    return error.code in (401, 403) or any(
+        word in message for word in ("unauthorized", "unauthenticated", "forbidden")
+    )
 
 
 @register
@@ -56,12 +65,12 @@ class AuthCheck(Check):
 
         # Probe without credentials.
         unauth_ok = False
-        status: int | None = None
+        error = MCPError("response was not a tool listing")
         try:
-            client.call("tools/list", auth_token=None)
-            unauth_ok = True
+            unauth_ok = is_tool_listing(client.call("tools/list", auth_token=None))
         except MCPError as e:
-            status = e.code
+            error = e
+        status = error.code
 
         if unauth_ok and token_configured:
             return [
@@ -103,6 +112,24 @@ class AuthCheck(Check):
                     ),
                     evidence={"probe": "tools/list without Authorization header", "result": "200"},
                     cwe="CWE-306",
+                )
+            ]
+
+        if not _is_auth_rejection(error):
+            return [
+                self.finding(
+                    ctx,
+                    title="Authentication test inconclusive",
+                    severity=Severity.INFO,
+                    confidence=Confidence.TENTATIVE,
+                    description=(
+                        f"The unauthenticated tools/list request failed ({error}), but not with "
+                        f"an authentication error. This neither proves nor rules out that "
+                        f"authentication is enforced."
+                    ),
+                    remediation="Re-run the check, or verify authentication manually.",
+                    evidence={"probe": "tools/list without Authorization header",
+                              "result": str(error)},
                 )
             ]
 

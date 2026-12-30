@@ -80,6 +80,11 @@ class Prompt(BaseModel):
     _c_args = field_validator("arguments", mode="before")(_coerce_list)
 
 
+def is_tool_listing(result: Any) -> bool:
+    """True if ``result`` is a real ``tools/list`` result, not an empty body."""
+    return isinstance(result, dict) and isinstance(result.get("tools"), list)
+
+
 class MCPError(Exception):
     """Raised when an MCP request fails at the protocol level."""
 

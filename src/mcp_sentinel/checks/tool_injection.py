@@ -14,8 +14,8 @@ from mere reflection by a strict discriminator (the computed/substituted
 marker must appear WITHOUT the literal payload expression), which keeps the
 check from false-positiving on tools that simply echo their input.
 
-Active and gated on authorization. The check skips tools whose names suggest a
-destructive side effect (delete/write/send/pay/...) even though the payloads
+Active and gated on authorization. The check skips tools whose metadata suggests
+a side effect (delete/write/send/pay/...) even though the payloads
 themselves are benign.
 
 Cannot detect: injection that produces no observable output (fully blind), or
@@ -27,6 +27,7 @@ from __future__ import annotations
 import re
 
 from mcp_sentinel.checks.base import Check, CheckContext
+from mcp_sentinel.checks.safety import has_side_effects
 from mcp_sentinel.models import Category, Confidence, Finding, Severity
 from mcp_sentinel.registry import register
 
@@ -36,11 +37,6 @@ _TITLES = {
     "ssti": "Server-side template injection",
 }
 
-_DESTRUCTIVE = re.compile(
-    r"\b(delete|remove|drop|unlink|destroy|truncate|write|send|email|mail|pay|"
-    r"transfer|purchase|buy|publish|post|reset|revoke|disable|update|create)\b",
-    re.IGNORECASE,
-)
 _PASSWD = re.compile(r"root:.*:0:0:")
 
 
@@ -76,7 +72,7 @@ class ToolInjectionCheck(Check):
         marker = f"MCPSENTINEL{ctx.run_id[:6]}"
 
         for tool in ctx.tools:
-            if _DESTRUCTIVE.search(f"{tool.name} {tool.description}"):
+            if has_side_effects(tool):
                 continue
             for param in tool.text_parameters[:3]:
                 findings += self._probe_param(ctx, tool.name, param, a, b, product, marker)

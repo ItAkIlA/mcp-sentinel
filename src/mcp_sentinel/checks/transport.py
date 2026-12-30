@@ -11,7 +11,9 @@ Two checks covering MCP-specific transport weaknesses:
     The MCP Streamable HTTP spec requires servers to validate the ``Origin``
     header to prevent DNS-rebinding attacks (a malicious web page rebinding to
     a victim's local MCP server). This check sends a read-only ``tools/list``
-    with a spoofed ``Origin`` and reports if the server still answers.
+    with a spoofed ``Origin`` and reports if the server still answers. A
+    refusal only counts as validation if the same request succeeds without the
+    spoofed header; any other error is reported as inconclusive.
 
 Cannot detect: TLS *configuration* weaknesses (cipher suites, cert validity) —
 only whether transport is encrypted at all; and Origin validation enforced by
@@ -25,11 +27,18 @@ import urllib.parse
 
 from mcp_sentinel.checks.base import Check, CheckContext
 from mcp_sentinel.mcp.client import HTTPClient
-from mcp_sentinel.mcp.types import MCPError
+from mcp_sentinel.mcp.types import MCPError, is_tool_listing
 from mcp_sentinel.models import Category, Confidence, Finding, Severity, Transport
 from mcp_sentinel.registry import register
 
 _SPOOFED_ORIGIN = "https://mcp-sentinel.test"
+
+
+def _is_refusal(error: MCPError) -> bool:
+    """True for an explicit client-side refusal, not a timeout or server fault."""
+    if error.code is not None and 400 <= error.code < 500:
+        return error.code not in (408, 429)
+    return "forbidden" in str(error).lower()
 
 
 def _host_is_local(host: str) -> bool:
@@ -87,28 +96,50 @@ class OriginValidationCheck(Check):
     description = "Test whether the server validates the Origin header (DNS-rebinding protection)."
     active = True
 
-    def run(self, ctx: CheckContext) -> list[Finding]:
-        if ctx.target.transport != Transport.HTTP or not ctx.target.url:
-            return []
-
-        # Probe with a spoofed Origin using a short-lived client.
-        probe = HTTPClient(
-            url=ctx.target.url,
+    def _probe(self, ctx: CheckContext, extra_headers: dict[str, str]) -> MCPError | None:
+        """List tools from a short-lived client; return the error, if any."""
+        client = HTTPClient(
+            url=ctx.target.url or "",
             auth_token=ctx.target.auth_token,
-            headers={**ctx.target.headers, "Origin": _SPOOFED_ORIGIN},
+            headers={**ctx.target.headers, **extra_headers},
             timeout=ctx.client.timeout if isinstance(ctx.client, HTTPClient) else 15.0,
             oauth=ctx.target.oauth,
             min_interval=getattr(ctx.client, "min_interval", 0.0),
         )
         try:
-            probe.initialize()
-            probe.call("tools/list")
-            rejected = False
+            client.initialize()
+            result = client.call("tools/list")
         except MCPError as e:
-            # 403 (or any rejection) with the spoofed Origin = validation present.
-            rejected = e.code in (401, 403) or "forbidden" in str(e).lower()
+            return e
+        if not is_tool_listing(result):
+            return MCPError("response was not a tool listing")
+        return None
 
-        if rejected:
+    def _inconclusive(self, ctx: CheckContext, error: MCPError) -> Finding:
+        return self.finding(
+            ctx,
+            title="Origin validation test inconclusive",
+            severity=Severity.INFO,
+            confidence=Confidence.TENTATIVE,
+            description=(
+                f"The request carrying a spoofed Origin ('{_SPOOFED_ORIGIN}') failed "
+                f"({error}), but the failure could not be attributed to Origin validation. "
+                f"This neither proves nor rules out DNS-rebinding exposure."
+            ),
+            remediation="Re-run the check, or verify Origin validation manually.",
+            evidence={"spoofed_origin": _SPOOFED_ORIGIN, "result": str(error)},
+        )
+
+    def run(self, ctx: CheckContext) -> list[Finding]:
+        if ctx.target.transport != Transport.HTTP or not ctx.target.url:
+            return []
+
+        error = self._probe(ctx, {"Origin": _SPOOFED_ORIGIN})
+        if error is not None:
+            # Only an explicit refusal that disappears without the spoofed
+            # Origin is attributable to Origin validation.
+            if not _is_refusal(error) or self._probe(ctx, {}) is not None:
+                return [self._inconclusive(ctx, error)]
             return [
                 self.finding(
                     ctx,
