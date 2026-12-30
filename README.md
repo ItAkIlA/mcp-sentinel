@@ -3,7 +3,7 @@
 [![CI](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-278%20passing-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-338%20passing-brightgreen.svg)](tests/)
 [![Coverage](https://img.shields.io/badge/coverage-93%25-brightgreen.svg)](#development)
 
 **An offensive-security testing framework for Model Context Protocol (MCP) servers and AI-agent tool integrations.**
@@ -100,7 +100,7 @@ See [installation](docs/installation.md) and [usage](docs/usage.md) for the full
 ┡━━━━━━━━━━╇━━━━━━━┩
 │ critical │     2 │
 │ high     │     4 │
-│ medium   │    10 │
+│ medium   │     7 │
 │ low      │     0 │
 │ info     │     2 │
 └──────────┴───────┘
@@ -116,14 +116,23 @@ A full JSON and a rendered HTML report for the vulnerable lab are checked in und
 
 ### Real-world validation
 
-Beyond the lab, MCP Sentinel has been run (over stdio) against real open-source MCP servers to check it behaves sensibly on code it did not author:
+MCP Sentinel was run against local, sandboxed instances of six open-source MCP servers (`server-everything`, `server-filesystem`, `mcp-server-git`, `mcp-server-fetch`, `markitdown-mcp`, `mcp-server-motherduck`). Every finding was then checked by hand against the server's source or its recorded answer:
+
+| Run | Scored findings | True positives | Precision |
+|---|---|---|---|
+| First run | 58 | 33 | **57%** |
+| After fixing the false positives it revealed | 37 | 36 | 97% |
+
+The second row is not an independent measure, since the fixes were made on these same servers. Most true positives describe what a tool is able to do. One is a vulnerability, an SSRF in `markitdown-mcp` that was already public. Verdicts, evidence, method and known misses are in [`validation/`](validation/README.md).
+
+Earlier runs also shaped the checks:
 
 - **`mcp-server-time`** — the direct-injection check initially rated its invalid-input error echoes as HIGH. That was noise: the reflection only appears in a validation error. It drove a severity-calibration fix — reflection into a *successful* result is `MEDIUM`, reflection in an *error* result is `LOW`.
 - **`mcp-server-fetch`** — correctly flagged for `network-egress` (it makes outbound requests), and **not** false-flagged for SSRF (it does not fetch the loopback canary), i.e. no false positive on a URL-fetching tool.
 
 ## Reports & CI
 
-- `--json report.json` — machine-readable report (schema `1.0`) for diffing and ingestion.
+- `--json report.json` — machine-readable report (schema `1.1`) for diffing and ingestion.
 - `--html report.html` — self-contained HTML report (no external assets).
 - `--fail-on {info,low,medium,high,critical}` — process exits non-zero when a finding at or above the threshold is present, so a scan can gate a pipeline. See the [CI workflow](.github/workflows/ci.yml).
 
@@ -144,7 +153,7 @@ Each check documents what it detects *and cannot detect* in its module docstring
 
 ```bash
 pip install -e ".[dev]"
-pytest            # 278 tests, run checks against the lab
+pytest            # 338 tests, run checks against the lab
 ruff check .
 mypy src
 ```

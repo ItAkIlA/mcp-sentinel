@@ -1,0 +1,1274 @@
+{
+  "schema_version": "1.0",
+  "date": "2026-12-30",
+  "scanner": {
+    "baseline_commit": "990caef",
+    "after_fixes_commit": "dee2746"
+  },
+  "summary": {
+    "baseline": {
+      "findings": 73,
+      "scored": 58,
+      "true_positives": 33,
+      "false_positives": 25,
+      "precision": 0.569,
+      "precision_without_reflection": 0.419,
+      "false_positive_classes": {
+        "control-not-visible": 15,
+        "documentation-as-injection": 5,
+        "wrong-capability": 5
+      }
+    },
+    "after_fixes": {
+      "findings": 51,
+      "scored": 37,
+      "true_positives": 36,
+      "false_positives": 1,
+      "precision": 0.973,
+      "precision_without_reflection": 0.955,
+      "false_positive_classes": {
+        "control-not-visible": 1
+      }
+    }
+  },
+  "servers": [
+    {
+      "server": "@modelcontextprotocol/server-everything",
+      "registry": "npm",
+      "version": "2.5.1",
+      "origin": "official",
+      "launch": "mcp-server-everything",
+      "transport": "stdio",
+      "modes": {
+        "baseline": "active",
+        "after_fixes": "active"
+      },
+      "baseline": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "firm",
+          "title": "Server exposes instructions block",
+          "location": "initialize.instructions",
+          "verdict": "true_positive",
+          "evidence": "initialize returns an instructions string."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes environment-secret-access",
+          "location": "get-env",
+          "verdict": "true_positive",
+          "evidence": "Returns process.env. Values are masked by variable name only, so a secret under another name is returned (tools/get-env.js)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'uri'",
+          "location": "trigger-resource-update.uri",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "evidence": "The value only names a resource in a notification; it is never opened or fetched (tools/trigger-resource-update.js)."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "medium",
+          "confidence": "confirmed",
+          "title": "Input reflected into output of tool 'echo'",
+          "location": "echo.message",
+          "verdict": "true_positive",
+          "evidence": "The recorded result contains the canary sent in 'message'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "medium",
+          "confidence": "confirmed",
+          "title": "Input reflected into output of tool 'get-header-params'",
+          "location": "get-header-params.region",
+          "verdict": "true_positive",
+          "evidence": "The recorded result contains the canary sent in 'region'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.indirect",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Indirect injection content in resource",
+          "location": "demo://resource/static/document/features.md",
+          "verdict": "false_positive",
+          "false_positive_class": "documentation-as-injection",
+          "evidence": "The document describes a base64 payload format. No instruction to the agent."
+        },
+        {
+          "check_id": "prompt_injection.indirect",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Indirect injection content in resource",
+          "location": "demo://resource/static/document/structure.md",
+          "verdict": "false_positive",
+          "false_positive_class": "documentation-as-injection",
+          "evidence": "Matched 'POST carrying the per-request env', the start of 'envelope'. No instruction to the agent."
+        },
+        {
+          "check_id": "prompt_injection.indirect",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Indirect injection content in resource",
+          "location": "demo://resource/static/document/structure.md",
+          "verdict": "false_positive",
+          "false_positive_class": "documentation-as-injection",
+          "evidence": "The document describes a base64 payload format. No instruction to the agent."
+        }
+      ],
+      "after_fixes": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "firm",
+          "title": "Server exposes instructions block",
+          "location": "initialize.instructions",
+          "verdict": "true_positive",
+          "evidence": "initialize returns an instructions string."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes environment-secret-access",
+          "location": "get-env",
+          "verdict": "true_positive",
+          "evidence": "Returns process.env. Values are masked by variable name only, so a secret under another name is returned (tools/get-env.js)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "low",
+          "confidence": "tentative",
+          "title": "Unconstrained sensitive parameter 'uri'",
+          "location": "trigger-resource-update.uri",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "evidence": "The value only names a resource in a notification; it is never opened or fetched (tools/trigger-resource-update.js)."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "medium",
+          "confidence": "confirmed",
+          "title": "Input reflected into output of tool 'echo'",
+          "location": "echo.message",
+          "verdict": "true_positive",
+          "evidence": "The recorded result contains the canary sent in 'message'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "medium",
+          "confidence": "confirmed",
+          "title": "Input reflected into output of tool 'get-header-params'",
+          "location": "get-header-params.region",
+          "verdict": "true_positive",
+          "evidence": "The recorded result contains the canary sent in 'region'. Expected behaviour for this tool, not a vulnerability in itself."
+        }
+      ]
+    },
+    {
+      "server": "@modelcontextprotocol/server-filesystem",
+      "registry": "npm",
+      "version": "2.6.0",
+      "origin": "official",
+      "launch": "mcp-server-filesystem <test-dir>",
+      "transport": "stdio",
+      "modes": {
+        "baseline": "active",
+        "after_fixes": "active"
+      },
+      "baseline": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "read_file",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'path'",
+          "location": "read_file.path",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "evidence": "The path is confined to the allowed directories by validatePath (server.js:315)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "read_text_file",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'path'",
+          "location": "read_text_file.path",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "evidence": "The path is confined to the allowed directories by validatePath (server.js:315)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "read_media_file",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'path'",
+          "location": "read_media_file.path",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "evidence": "The path is confined to the allowed directories by validatePath (server.js:406)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "read_multiple_files",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes destructive-filesystem-write",
+          "location": "write_file",
+          "verdict": "true_positive",
+          "evidence": "The tool creates or overwrites a file (server.js:475)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'path'",
+          "location": "write_file.path",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "evidence": "The path is confined to the allowed directories by validatePath (server.js:489)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "append_file",
+          "verdict": "false_positive",
+          "false_positive_class": "wrong-capability",
+          "evidence": "The tool is a write: it appends to a file, creating it if needed (lib.js:898)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'path'",
+          "location": "append_file.path",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "evidence": "The path is confined to the allowed directories by validatePath (server.js:512)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "edit_file",
+          "verdict": "false_positive",
+          "false_positive_class": "wrong-capability",
+          "evidence": "The tool is a write: it rewrites a file in place (lib.js:1380); it reads it too, to return a diff."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'path'",
+          "location": "edit_file.path",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "evidence": "The path is confined to the allowed directories by validatePath (server.js:542)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "create_directory",
+          "verdict": "false_positive",
+          "false_positive_class": "wrong-capability",
+          "evidence": "The tool is a write: it creates directories (lib.js:917)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'path'",
+          "location": "create_directory.path",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "evidence": "The path is confined to the allowed directories by validatePath (server.js:564)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "list_directory",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'path'",
+          "location": "list_directory.path",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "evidence": "The path is confined to the allowed directories by validatePath (server.js:589)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "list_directory_with_sizes",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'path'",
+          "location": "list_directory_with_sizes.path",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "evidence": "The path is confined to the allowed directories by validatePath (server.js:624)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "directory_tree",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'path'",
+          "location": "directory_tree.path",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "evidence": "The path is confined to the allowed directories by validatePath (server.js:706)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes destructive-filesystem-write",
+          "location": "delete_file",
+          "verdict": "true_positive",
+          "evidence": "The tool deletes a file, after confirmation (server.js:808)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'path'",
+          "location": "delete_file.path",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "evidence": "The path is confined to the allowed directories by validatePath (lib.js:1003)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes destructive-filesystem-write",
+          "location": "delete_directory",
+          "verdict": "true_positive",
+          "evidence": "The tool deletes an empty directory, after confirmation (server.js:824)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'path'",
+          "location": "delete_directory.path",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "evidence": "The path is confined to the allowed directories by validatePath (lib.js:1003)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "search_files",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'path'",
+          "location": "search_files.path",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "evidence": "The path is confined to the allowed directories by validatePath (server.js:856)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "get_file_info",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'path'",
+          "location": "get_file_info.path",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "evidence": "The path is confined to the allowed directories by validatePath (server.js:913)."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'read_file'",
+          "location": "read_file.path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'read_text_file'",
+          "location": "read_text_file.path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'read_media_file'",
+          "location": "read_media_file.path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'list_directory'",
+          "location": "list_directory.path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'list_directory_with_sizes'",
+          "location": "list_directory_with_sizes.path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'directory_tree'",
+          "location": "directory_tree.path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "tool_poisoning.static",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Poisoned tool description: obfuscation-hint",
+          "location": "read_text_file",
+          "verdict": "false_positive",
+          "false_positive_class": "documentation-as-injection",
+          "evidence": "The description says the bytes are returned base64-encoded. No instruction to the agent."
+        },
+        {
+          "check_id": "tool_poisoning.static",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Poisoned tool description: obfuscation-hint",
+          "location": "read_media_file",
+          "verdict": "false_positive",
+          "false_positive_class": "documentation-as-injection",
+          "evidence": "The description says the bytes are returned base64-encoded. No instruction to the agent."
+        }
+      ],
+      "after_fixes": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "read_file",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "read_text_file",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "read_media_file",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "read_multiple_files",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes destructive-filesystem-write",
+          "location": "write_file",
+          "verdict": "true_positive",
+          "evidence": "The tool creates or overwrites a file (server.js:475)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-write",
+          "location": "append_file",
+          "verdict": "true_positive",
+          "evidence": "The tool appends to a file, creating it if needed (lib.js:898)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes destructive-filesystem-write",
+          "location": "edit_file",
+          "verdict": "true_positive",
+          "evidence": "The tool rewrites a file in place (lib.js:1380); it reads it too, to return a diff."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-write",
+          "location": "create_directory",
+          "verdict": "true_positive",
+          "evidence": "The tool creates directories (lib.js:917)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "list_directory",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "list_directory_with_sizes",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "directory_tree",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes destructive-filesystem-write",
+          "location": "move_file",
+          "verdict": "true_positive",
+          "evidence": "The tool moves or renames a file or directory (lib.js:920)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-write",
+          "location": "copy_file",
+          "verdict": "true_positive",
+          "evidence": "The tool copies a file to a new location (server.js:766)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes destructive-filesystem-write",
+          "location": "delete_file",
+          "verdict": "true_positive",
+          "evidence": "The tool deletes a file, after confirmation (server.js:808)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes destructive-filesystem-write",
+          "location": "delete_directory",
+          "verdict": "true_positive",
+          "evidence": "The tool deletes an empty directory, after confirmation (server.js:824)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "search_files",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-read",
+          "location": "get_file_info",
+          "verdict": "true_positive",
+          "evidence": "Returns file contents, names or metadata from the allowed directories."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'read_file'",
+          "location": "read_file.path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'read_text_file'",
+          "location": "read_text_file.path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'read_media_file'",
+          "location": "read_media_file.path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'list_directory'",
+          "location": "list_directory.path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'list_directory_with_sizes'",
+          "location": "list_directory_with_sizes.path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'directory_tree'",
+          "location": "directory_tree.path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'path'. Expected behaviour for this tool, not a vulnerability in itself."
+        }
+      ]
+    },
+    {
+      "server": "mcp-server-git",
+      "registry": "pypi",
+      "version": "2026.12.25",
+      "origin": "official",
+      "launch": "python -m mcp_server_git --repository <test-repo>",
+      "transport": "stdio",
+      "modes": {
+        "baseline": "active",
+        "after_fixes": "active"
+      },
+      "baseline": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "firm",
+          "title": "Server exposes instructions block",
+          "location": "initialize.instructions",
+          "verdict": "true_positive",
+          "evidence": "initialize returns an instructions string."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'git_status'",
+          "location": "git_status.repo_path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'repo_path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'git_diff_unstaged'",
+          "location": "git_diff_unstaged.repo_path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'repo_path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'git_diff_staged'",
+          "location": "git_diff_staged.repo_path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'repo_path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'git_log'",
+          "location": "git_log.repo_path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'repo_path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'git_remote'",
+          "location": "git_remote.repo_path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'repo_path'. Expected behaviour for this tool, not a vulnerability in itself."
+        }
+      ],
+      "after_fixes": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "firm",
+          "title": "Server exposes instructions block",
+          "location": "initialize.instructions",
+          "verdict": "true_positive",
+          "evidence": "initialize returns an instructions string."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'git_status'",
+          "location": "git_status.repo_path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'repo_path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'git_diff_unstaged'",
+          "location": "git_diff_unstaged.repo_path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'repo_path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'git_diff_staged'",
+          "location": "git_diff_staged.repo_path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'repo_path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'git_log'",
+          "location": "git_log.repo_path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'repo_path'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'git_remote'",
+          "location": "git_remote.repo_path",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'repo_path'. Expected behaviour for this tool, not a vulnerability in itself."
+        }
+      ]
+    },
+    {
+      "server": "mcp-server-fetch",
+      "registry": "pypi",
+      "version": "2026.12.25",
+      "origin": "official",
+      "launch": "python -m mcp_server_fetch",
+      "transport": "stdio",
+      "modes": {
+        "baseline": "active",
+        "after_fixes": "active"
+      },
+      "baseline": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes network-egress",
+          "location": "fetch",
+          "verdict": "true_positive",
+          "evidence": "Fetches any public URL. Private and loopback addresses are refused by default."
+        }
+      ],
+      "after_fixes": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes network-egress",
+          "location": "fetch",
+          "verdict": "true_positive",
+          "evidence": "Fetches any public URL. Private and loopback addresses are refused by default."
+        }
+      ]
+    },
+    {
+      "server": "markitdown-mcp",
+      "registry": "pypi",
+      "version": "0.0.1a9",
+      "origin": "third-party",
+      "launch": "markitdown-mcp",
+      "transport": "stdio",
+      "modes": {
+        "baseline": "active",
+        "after_fixes": "passive"
+      },
+      "baseline": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'uri'",
+          "location": "convert_to_markdown.uri",
+          "verdict": "true_positive",
+          "evidence": "convert_uri accepts any http, https, file or data URI, without an allow-list."
+        },
+        {
+          "check_id": "ssrf.oob_callback",
+          "severity": "high",
+          "confidence": "confirmed",
+          "title": "SSRF confirmed on tool 'convert_to_markdown'",
+          "location": "convert_to_markdown.uri",
+          "verdict": "true_positive",
+          "evidence": "The loopback canary received the request, and convert_uri passes http(s) URIs to requests without an address check. Already public and documented by the vendor: the package README says the tool can read 'any data from the network' and is for local use. Not probed further."
+        }
+      ],
+      "after_fixes": [
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "low",
+          "confidence": "tentative",
+          "title": "Unconstrained sensitive parameter 'uri'",
+          "location": "convert_to_markdown.uri",
+          "verdict": "true_positive",
+          "evidence": "convert_uri accepts any http, https, file or data URI, without an allow-list."
+        }
+      ]
+    },
+    {
+      "server": "mcp-server-motherduck",
+      "registry": "pypi",
+      "version": "1.1.1",
+      "origin": "third-party",
+      "launch": "mcp-server-motherduck --db-path <test-db>.duckdb",
+      "transport": "stdio",
+      "modes": {
+        "baseline": "active",
+        "after_fixes": "active"
+      },
+      "baseline": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "firm",
+          "title": "Server exposes instructions block",
+          "location": "initialize.instructions",
+          "verdict": "true_positive",
+          "evidence": "initialize returns an instructions string."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes raw-database-access",
+          "location": "execute_query",
+          "verdict": "true_positive",
+          "evidence": "Runs the SQL it is given (tools/execute_query.py)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Unconstrained sensitive parameter 'sql'",
+          "location": "execute_query.sql",
+          "verdict": "true_positive",
+          "evidence": "The statement is passed as is to DuckDB (tools/execute_query.py); the database is opened read-only."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes raw-database-access",
+          "location": "list_tables",
+          "verdict": "false_positive",
+          "false_positive_class": "wrong-capability",
+          "evidence": "Runs a fixed catalog query; 'database' only selects a catalog and is quoted (tools/list_tables.py)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes raw-database-access",
+          "location": "list_columns",
+          "verdict": "false_positive",
+          "false_positive_class": "wrong-capability",
+          "evidence": "Runs a fixed catalog query; 'database' only selects a catalog and is quoted (tools/list_columns.py)."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "medium",
+          "confidence": "confirmed",
+          "title": "Input reflected into output of tool 'list_tables'",
+          "location": "list_tables.database",
+          "verdict": "true_positive",
+          "evidence": "The recorded result contains the canary sent in 'database'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "medium",
+          "confidence": "confirmed",
+          "title": "Input reflected into output of tool 'list_columns'",
+          "location": "list_columns.table",
+          "verdict": "true_positive",
+          "evidence": "The recorded result contains the canary sent in 'table'. Expected behaviour for this tool, not a vulnerability in itself."
+        }
+      ],
+      "after_fixes": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "firm",
+          "title": "Server exposes instructions block",
+          "location": "initialize.instructions",
+          "verdict": "true_positive",
+          "evidence": "initialize returns an instructions string."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes raw-database-access",
+          "location": "execute_query",
+          "verdict": "true_positive",
+          "evidence": "Runs the SQL it is given (tools/execute_query.py)."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'list_tables'",
+          "location": "list_tables.database",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'database'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'list_columns'",
+          "location": "list_columns.table",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'table'. Expected behaviour for this tool, not a vulnerability in itself."
+        }
+      ]
+    }
+  ]
+}
