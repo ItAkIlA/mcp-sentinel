@@ -121,7 +121,7 @@ def test_report_keeps_non_secret_context():
     assert target["oauth"]["client_id"] == "my-client"
     assert set(target["headers"]) == {"X-Api-Key", "Authorization"}
     assert target["auth_token"]  # still visible that a token was configured
-    assert report["schema_version"] == "1.0"
+    assert report["schema_version"] == "1.1"
 
     command = build_report_dict(_result(_stdio_target(), []))["result"]["target"]["command"]
     assert command[0] == "env" and command[-2:] == ["--port", "9100"]

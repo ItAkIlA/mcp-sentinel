@@ -8,7 +8,7 @@ from pathlib import Path
 
 from jinja2 import Environment, select_autoescape
 
-from mcp_sentinel.models import ScanResult, Severity
+from mcp_sentinel.models import Evidence, ScanResult, Severity
 
 _SEV_COLOR = {
     "critical": "#7f1d1d",
@@ -52,6 +52,11 @@ _TEMPLATE = """<!DOCTYPE html>
   .muted { color: #6e7681; }
   footer { margin-top: 40px; color: #6e7681; font-size: .78rem; }
   .sevdot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px;}
+  details.proof { margin-top: 10px; }
+  details.proof > summary { cursor: pointer; color: #c9d4df; font-size: .85rem; font-weight: 600; }
+  .exch { border-left: 2px solid #1f2630; padding-left: 10px; margin: 10px 0; }
+  .lbl { color: #8b949e; font-size: .72rem; text-transform: uppercase; letter-spacing: .05em;
+         margin: 8px 0 2px; }
 </style>
 </head>
 <body>
@@ -104,7 +109,26 @@ _TEMPLATE = """<!DOCTYPE html>
     <div class="meta">Check: <code>{{ f.check_id }}</code></div>
     <p>{{ f.description }}</p>
     <div class="rem"><strong>Remediation.</strong> {{ f.remediation }}</div>
-    {% if f.evidence %}<details><summary class="muted">Evidence</summary>
+    {% if f.evidence_view %}
+    <details class="proof">
+      <summary>Proof &mdash; {{ f.evidence_view.summary }}</summary>
+      {% if f.evidence_view.payload %}<div class="lbl">Payload sent</div>
+        <pre>{{ f.evidence_view.payload }}</pre>{% endif %}
+      {% if f.evidence_view.proof %}<div class="lbl">Proof in response</div>
+        <pre>{{ f.evidence_view.proof }}</pre>{% endif %}
+      {% for ex in f.evidence_view.exchanges %}
+      <div class="exch">
+        <div class="lbl">Exchange {{ ex.id }} &middot; {{ ex.transport }} {{ ex.method }}{% if ex.http_status %} &middot; HTTP {{ ex.http_status }}{% endif %}</div>
+        <div class="lbl">Request</div><pre>{{ ex.request_pretty }}</pre>
+        {% if ex.headers_line %}<div class="meta">Request headers: <code>{{ ex.headers_line }}</code></div>{% endif %}
+        {% if ex.response_pretty %}<div class="lbl">Response</div><pre>{{ ex.response_pretty }}</pre>{% endif %}
+        {% if not ex.response_pretty and ex.error %}<div class="meta">Transport error: {{ ex.error }}</div>{% endif %}
+      </div>
+      {% else %}
+      <div class="meta muted">Observation is not a single request/response.</div>
+      {% endfor %}
+    </details>{% endif %}
+    {% if f.evidence %}<details><summary class="muted">Raw evidence</summary>
       <pre>{{ f.evidence_json }}</pre></details>{% endif %}
     {% if f.references %}<div class="meta">References:
       {% for r in f.references %}<a href="{{ r }}">{{ r }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
@@ -120,6 +144,47 @@ _TEMPLATE = """<!DOCTYPE html>
 </body>
 </html>
 """
+
+
+def _pretty_json(text: str | None) -> str:
+    """Pretty-print a JSON body for display; leave non-JSON text untouched."""
+    if not text:
+        return ""
+    try:
+        return json.dumps(json.loads(text), indent=2)
+    except (ValueError, TypeError):
+        return text
+
+
+def _as_text(value: object) -> str:
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else json.dumps(value, default=str)
+
+
+def _evidence_view(evidence: Evidence | None) -> dict | None:
+    """Flatten an Evidence model into display-ready strings (already redacted)."""
+    if evidence is None:
+        return None
+    return {
+        "summary": evidence.summary,
+        "payload": _as_text(evidence.payload),
+        "proof": evidence.proof or "",
+        "exchanges": [
+            {
+                "id": ex.get("id", ""),
+                "transport": ex.get("transport", ""),
+                "method": (ex.get("request") or {}).get("method", ""),
+                "http_status": ex.get("http_status"),
+                "request_pretty": json.dumps(ex.get("request"), indent=2, default=str),
+                "headers_line": ", ".join(
+                    f"{k}: {v}" for k, v in (ex.get("request_headers") or {}).items()),
+                "response_pretty": _pretty_json(ex.get("response_body")),
+                "error": ex.get("error") or "",
+            }
+            for ex in evidence.exchanges
+        ],
+    }
 
 
 def render_html(result: ScanResult) -> str:
@@ -141,6 +206,7 @@ def render_html(result: ScanResult) -> str:
             self.confidence = f.confidence
             self.category = f.category
             self.evidence_json = json.dumps(f.evidence, indent=2, default=str) if f.evidence else ""
+            self.evidence_view = _evidence_view(f.evidence_detail)
 
     return tmpl.render(
         target=result.target.name,

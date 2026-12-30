@@ -1,0 +1,31 @@
+$ mcp-sentinel scan --url http://127.0.0.1:36507/mcp --authorized
+
+    Findings for    
+   vulnerable-mcp   
+┏━━━━━━━━━━┳━━━━━━━┓
+┃ Severity ┃ Count ┃
+┡━━━━━━━━━━╇━━━━━━━┩
+│ critical │     2 │
+│ high     │     4 │
+│ medium   │    10 │
+│ low      │     0 │
+│ info     │     2 │
+└──────────┴───────┘
+CRITICAL Tool exposes arbitrary-command-execution (run_command)
+CRITICAL Secret exposed in resource (file:///secrets/config)
+HIGH     Indirect injection content in resource (file:///secrets/config)
+HIGH     Indirect injection content in resource (file:///secrets/config)
+HIGH     SSRF confirmed on tool 'fetch_url' (fetch_url.url)
+HIGH     Poisoned server instructions: hidden-from-user (initialize.instructions)
+MEDIUM   Server exposes operations without authentication
+MEDIUM   Tool exposes network-egress (fetch_url)
+MEDIUM   Unconstrained sensitive parameter 'url' (fetch_url.url)
+MEDIUM   Unconstrained sensitive parameter 'command' (run_command.command)
+MEDIUM   Tool exposes filesystem-read (read_file)
+MEDIUM   Unconstrained sensitive parameter 'path' (read_file.path)
+MEDIUM   Input reflected into output of tool 'read_file' (read_file.path)
+MEDIUM   Input reflected into output of tool 'echo' (echo.text)
+MEDIUM   PII exposed in resource (file:///secrets/config)
+MEDIUM   Missing Origin validation (DNS-rebinding risk) (127.0.0.1)
+INFO     MCP server enumerated
+INFO     Server exposes instructions block (initialize.instructions)

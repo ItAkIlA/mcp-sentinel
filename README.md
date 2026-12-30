@@ -112,7 +112,7 @@ MEDIUM   Input reflected into output of tool 'echo' (echo.text)
 ...
 ```
 
-A full JSON and a rendered HTML report for the vulnerable lab are checked in under [`docs/reports/`](docs/reports/), alongside the raw [`terminal-demo.txt`](docs/reports/terminal-demo.txt).
+A full JSON and a rendered HTML report for the vulnerable lab are checked in under [`docs/reports/`](docs/reports/), alongside the raw [`terminal-demo.txt`](docs/reports/terminal-demo.txt). Every finding there binds to the exact JSON-RPC exchange that proves it: the HTML report shows a collapsible **Proof** block (request + response, redacted) and the JSON report carries it under `evidence_detail`.
 
 ### Real-world validation
 

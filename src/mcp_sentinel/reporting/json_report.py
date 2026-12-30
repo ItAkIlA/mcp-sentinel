@@ -3,6 +3,10 @@
 Emits a machine-readable report suitable for CI gating, diffing between runs,
 or ingestion by other tooling. The schema is the serialized
 :class:`~mcp_sentinel.models.ScanResult` plus a small ``summary`` block.
+
+Schema 1.1 adds ``evidence_detail`` to each finding: the payload sent, the
+response field that proves it, and redacted snapshots of the JSON-RPC
+exchange(s) it came from.
 """
 
 from __future__ import annotations
@@ -16,7 +20,7 @@ from mcp_sentinel.models import ScanResult
 def build_report_dict(result: ScanResult) -> dict:
     result = result.redacted()
     return {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "summary": {
             "target": result.target.name,
             "highest_severity": result.highest_severity.value if result.highest_severity else None,

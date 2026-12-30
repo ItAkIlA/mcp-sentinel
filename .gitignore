@@ -17,8 +17,8 @@ htmlcov/
 .mypy_cache/
 .ruff_cache/
 
-# Reports produced by scans (keep docs/reports/sample-* checked in)
-reports/
+# Scan output at the repo root (the checked-in samples live in docs/reports/).
+/reports/
 *.local.json
 *.local.html
 

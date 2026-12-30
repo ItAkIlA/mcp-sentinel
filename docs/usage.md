@@ -156,8 +156,18 @@ Your own credentials (`--token`, headers, OAuth client secret, and credentials i
 the URL or stdio command) are replaced with `***REDACTED***` in reports and
 console output.
 
-Samples: [`docs/reports/sample-report.json`](reports/sample-report.json),
-[`docs/reports/sample-report.html`](reports/sample-report.html).
+Each finding in the HTML report has a collapsible **Proof** block showing the
+exact JSON-RPC request and response that demonstrate it (redacted); the JSON
+report carries the same under each finding's `evidence_detail` (schema 1.1). A
+finding whose confidence is not `CONFIRMED` (e.g. external out-of-band SSRF)
+shows the delivered payload but no proof, so the evidence matches the verdict.
+
+Samples (regenerated from the lab):
+[`sample-report.json`](reports/sample-report.json) /
+[`.html`](reports/sample-report.html) (vulnerable lab) and
+[`sample-injection-report.json`](reports/sample-injection-report.json) /
+[`.html`](reports/sample-injection-report.html) (command injection, path
+traversal and SSTI with evidence).
 
 ## CI gating
 
