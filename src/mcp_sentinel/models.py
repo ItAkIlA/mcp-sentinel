@@ -9,10 +9,22 @@ typed contract.
 from __future__ import annotations
 
 import enum
+import re
+import urllib.parse
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
+
+REDACTED = "***REDACTED***"
+
+# Header, query-parameter, flag and environment names that carry a credential.
+_CREDENTIAL_NAME = re.compile(
+    r"token|secret|passw|pwd|key|auth|credential|cookie|session|signature|^sig$", re.IGNORECASE
+)
+# Shorter values are not usable as credentials, and replacing them in free
+# text would only garble the report.
+_MIN_CREDENTIAL_LENGTH = 4
 
 
 class Severity(str, enum.Enum):
@@ -104,6 +116,10 @@ class OAuthConfig(BaseModel):
     scope: str | None = None
     audience: str | None = None
 
+    @field_serializer("client_secret")
+    def _mask_client_secret(self, _v: str) -> str:
+        return REDACTED
+
 
 class Target(BaseModel):
     """A single MCP server to assess.
@@ -153,6 +169,74 @@ class Target(BaseModel):
         if self.transport == Transport.STDIO and not self.command:
             raise ValueError("stdio transport requires 'command'")
         return self
+
+    # Credentials stay readable on the object (the client needs them) but are
+    # masked whenever a target is serialized.
+    @field_serializer("auth_token")
+    def _mask_auth_token(self, v: str | None) -> str | None:
+        return REDACTED if v else v
+
+    @field_serializer("headers")
+    def _mask_headers(self, v: dict[str, str]) -> dict[str, str]:
+        return dict.fromkeys(v, REDACTED)
+
+    def credential_values(self) -> list[str]:
+        """Every operator credential configured on this target, longest first."""
+        found: set[str] = set()
+        if self.auth_token:
+            found.add(self.auth_token)
+        if self.oauth:
+            found.add(self.oauth.client_secret)
+        for name, value in self.headers.items():
+            if _CREDENTIAL_NAME.search(name):
+                # "Bearer abc": the bare credential matters on its own too.
+                found.update((value, value.split(" ", 1)[-1]))
+        for url in (self.url, self.oob_url, self.oauth.token_url if self.oauth else None):
+            found.update(_url_credentials(url or ""))
+        found.update(_command_credentials(self.command or []))
+        return sorted((v for v in found if len(v) >= _MIN_CREDENTIAL_LENGTH),
+                      key=len, reverse=True)
+
+
+def _url_credentials(url: str) -> set[str]:
+    """Password and credential-like query values, as written and decoded."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        raw = {parts.password or ""}
+    except ValueError:
+        return set()
+    for pair in parts.query.split("&"):
+        name, _, value = pair.partition("=")
+        if _CREDENTIAL_NAME.search(name):
+            raw.add(value)
+    return raw | {urllib.parse.unquote_plus(v) for v in raw}
+
+
+def _command_credentials(command: list[str]) -> set[str]:
+    """Values of ``--token X``, ``--token=X`` and ``API_KEY=X`` arguments."""
+    found: set[str] = set()
+    for i, arg in enumerate(command):
+        name, eq, value = arg.partition("=")
+        if not _CREDENTIAL_NAME.search(name):
+            continue
+        if eq:
+            found.add(value)
+        elif arg.startswith("-") and i + 1 < len(command):
+            found.add(command[i + 1])
+    return found
+
+
+def _scrub(value: Any, credentials: list[str]) -> Any:
+    """Replace every credential in every string of ``value``, at any depth."""
+    if isinstance(value, str):
+        for credential in credentials:
+            value = value.replace(credential, REDACTED)
+        return value
+    if isinstance(value, dict):
+        return {_scrub(k, credentials): _scrub(v, credentials) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_scrub(v, credentials) for v in value]
+    return value
 
 
 class Finding(BaseModel):
@@ -224,6 +308,34 @@ class ScanResult(BaseModel):
     started_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     finished_at: datetime | None = None
     check_results: list[CheckResult] = Field(default_factory=list)
+
+    def redacted(self) -> ScanResult:
+        """Copy with the operator's credentials removed; every output uses this.
+
+        Masking the credential fields is not enough: the target name defaults
+        to its URL or command, and a server can echo a credential back into a
+        finding or an error. Only free-text fields are touched, so ids and
+        severities stay intact whatever the credential looks like.
+        """
+        credentials = self.target.credential_values()
+
+        def clean(model: Any, *fields: str, **changes: Any) -> Any:
+            scrubbed = {f: _scrub(getattr(model, f), credentials) for f in fields}
+            return model.model_copy(update={**scrubbed, **changes})
+
+        target = self.target
+        oauth = clean(target.oauth, "token_url") if target.oauth else None
+        return clean(
+            self,
+            target=clean(target, "name", "url", "command", "oob_url", "notes", oauth=oauth),
+            check_results=[
+                clean(cr, "target", "error", findings=[
+                    clean(f, "title", "target", "description", "location", "evidence")
+                    for f in cr.findings
+                ])
+                for cr in self.check_results
+            ],
+        )
 
     @property
     def findings(self) -> list[Finding]:

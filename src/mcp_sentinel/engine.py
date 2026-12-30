@@ -104,7 +104,7 @@ class Engine:
             if not target.authorized and any(c.active for c in self.checks):
                 log.warning(
                     "target '%s' is NOT marked authorized: active checks will be skipped",
-                    target.name,
+                    result.redacted().target.name,
                 )
 
             for check in self.checks:

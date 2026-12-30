@@ -123,6 +123,7 @@ _TEMPLATE = """<!DOCTYPE html>
 
 
 def render_html(result: ScanResult) -> str:
+    result = result.redacted()
     env = Environment(autoescape=select_autoescape(["html", "xml"]))
     tmpl = env.from_string(_TEMPLATE)
 

@@ -14,6 +14,7 @@ from mcp_sentinel.models import ScanResult
 
 
 def build_report_dict(result: ScanResult) -> dict:
+    result = result.redacted()
     return {
         "schema_version": "1.0",
         "summary": {

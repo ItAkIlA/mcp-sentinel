@@ -3,7 +3,7 @@
 [![CI](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-120%20passing-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-161%20passing-brightgreen.svg)](tests/)
 [![Coverage](https://img.shields.io/badge/coverage-93%25-brightgreen.svg)](#development)
 
 **An offensive-security testing framework for Model Context Protocol (MCP) servers and AI-agent tool integrations.**
@@ -67,7 +67,7 @@ The engine connects once, performs read-only enumeration into a shared context, 
 | `tool_injection.probe` | injection | **active** | Command injection, path traversal & SSTI confirmed by injecting safe payloads into tool params | Blind injection with no observable output; benign payloads only |
 | `sensitive_data.exposure` | sensitive data | passive | Secrets/keys/PII in metadata and resource bodies | Pattern-based; misses bespoke formats |
 | `ssrf.oob_callback` | ssrf | **active** | SSRF via OOB callback — local loopback canary (CONFIRMED) or an external collaborator via `--oob-url` for remote targets (TENTATIVE, verified manually) | Blind SSRF with no callback; external mode needs manual verification |
-| `auth.enforcement` | auth | **active** | Missing / broken authentication on protected operations | Single-principal; no fine-grained authz |
+| `auth.enforcement` | auth | **active** | Missing / broken authentication on protected operations | Single-principal; no fine-grained authz; probe errors are reported as inconclusive |
 | `transport.plaintext` | transport | passive | MCP endpoint served over plaintext HTTP to a non-loopback host | Encryption on/off only; not TLS config |
 | `transport.origin_validation` | transport | **active** | Missing `Origin` validation (DNS-rebinding risk) per the MCP spec | Can't tell if a fronting proxy validates instead |
 
@@ -134,6 +134,7 @@ MCP Sentinel reports **evidence for human review, not proof of exploitability**.
 - Passive capability/metadata checks (`excessive_permissions`, `tool_poisoning`, `sensitive_data`) are signature/heuristic based: they flag what is *exposed*, cannot see server-side sandboxing or implementation, and will miss novel phrasings or bespoke secret formats.
 - `prompt_injection.direct` confirms that input is *reflected* into the agent's context — the precondition for injection — not that a downstream model obeys it (that depends on the agent).
 - `ssrf.oob_callback` confirms SSRF directly when the server reaches the loopback canary (local/lab targets). For remote targets, pass `--oob-url` (interactsh / Burp Collaborator): the check delivers token-tagged payloads, but confirmation is manual (you verify the callback on your collaborator), so those findings are `TENTATIVE`. Fully blind SSRF with no callback remains out of scope.
+- Active checks never invoke tools that look side-effecting (`delete_file`, `send_email`, ...), so vulnerabilities in those tools are not tested. The filter relies on tool names and descriptions and is a heuristic.
 - `auth.enforcement` authenticates as a single operator; it does not test cross-principal authorization, token scopes, or network-layer auth.
 - The HTTP client implements the Streamable HTTP transport (JSON + SSE responses, session id, protocol-version header) and is interop-tested against the official MCP Python SDK. For OAuth it supports the **client-credentials grant** (machine-to-machine: token caching, auto-refresh on expiry/401) and static bearer tokens. It does **not** implement the interactive authorization-code + PKCE flow (which needs a human/browser and doesn't fit an automated scanner), server-initiated streams over a standalone `GET` SSE channel, or stream resumability / event-store replay.
 
@@ -143,7 +144,7 @@ Each check documents what it detects *and cannot detect* in its module docstring
 
 ```bash
 pip install -e ".[dev]"
-pytest            # 37 tests, run checks against the lab
+pytest            # 161 tests, run checks against the lab
 ruff check .
 mypy src
 ```

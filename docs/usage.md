@@ -71,9 +71,14 @@ on expiry or a `401`. The interactive authorization-code flow is not supported
 ### Authorization
 
 Active checks (`ssrf.oob_callback`, `prompt_injection.direct`,
-`auth.enforcement`, `transport.origin_validation`) run **only** with
+`tool_injection.probe`, `auth.enforcement`, `transport.origin_validation`) run
+**only** with
 `--authorized`, your attestation that you are permitted to test the target.
 Without it, only passive checks run and active ones are reported as skipped.
+
+Even with `--authorized`, tools that look side-effecting (`delete_file`,
+`send_email`, `post_webhook`, ...) are never invoked. Each skipped tool is logged
+to stderr: it was not tested, so review it manually.
 
 ### Scanning real targets responsibly
 
@@ -146,6 +151,10 @@ mcp-sentinel scan --config targets.json --json out.json
 - `--json PATH` — schema-versioned JSON (summary + full result). Good for
   diffing between runs and ingestion.
 - `--html PATH` — a single self-contained HTML file.
+
+Your own credentials (`--token`, headers, OAuth client secret, and credentials in
+the URL or stdio command) are replaced with `***REDACTED***` in reports and
+console output.
 
 Samples: [`docs/reports/sample-report.json`](reports/sample-report.json),
 [`docs/reports/sample-report.html`](reports/sample-report.html).
