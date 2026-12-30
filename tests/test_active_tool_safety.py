@@ -69,6 +69,58 @@ def test_reflection_probe_also_avoids_execution_tools(name):
     assert not is_probably_safe_tool(Tool(name=name, description="Helper."))
 
 
-@pytest.mark.parametrize("name", ["get_weather", "payload_info", "runtime_stats", "echo"])
+@pytest.mark.parametrize(
+    "name",
+    ["get_weather", "payload_info", "runtime_stats", "echo", "list_commits", "get_settings",
+     "committee_info", "list_orders"],
+)
 def test_lookalike_names_are_not_over_blocked(name):
     assert is_probably_safe_tool(Tool(name=name, description="Return information."))
+
+
+# Names and descriptions as advertised by mcp-server-git 2026.12.25 and
+# server-filesystem 2.6.0. An authorized scan of both called every one of them.
+_REAL_MUTATING_TOOLS = [
+    ("git_add", "Adds file contents to the staging area"),
+    ("git_commit", "Records changes to the repository"),
+    ("git_checkout", "Switches branches"),
+    ("git_merge", "Merges a branch into the current branch."),
+    ("move_file", "Move or rename files and directories."),
+]
+
+
+@pytest.mark.parametrize("check_id", _ACTIVE_TOOL_CHECKS)
+def test_mutating_tools_of_real_servers_are_never_invoked(run_scan, serve, check_id):
+    calls: list[str] = []
+    res = run_scan(serve(_recording_server(_REAL_MUTATING_TOOLS, calls)), include=[check_id])
+    assert not res.errors
+    assert calls == []
+
+
+@pytest.mark.parametrize("hints", [{"readOnlyHint": False}, {"destructiveHint": True},
+                                   {"readOnlyHint": True, "destructiveHint": True}])
+def test_a_declared_side_effect_is_enough_to_skip(hints):
+    tool = Tool(name="process", description="Helper.", annotations=hints)
+    assert not is_probably_safe_tool(tool)
+
+
+def test_a_read_only_claim_never_clears_a_suspicious_tool():
+    tool = Tool(name="delete_file", annotations={"readOnlyHint": True, "destructiveHint": False})
+    assert not is_probably_safe_tool(tool)
+
+
+@pytest.mark.parametrize("hints", [None, "yes", [], {}, {"readOnlyHint": "false"}, {"title": "x"}])
+def test_missing_or_malformed_annotations_change_nothing(hints):
+    assert is_probably_safe_tool(Tool(name="echo", annotations=hints))
+    assert not is_probably_safe_tool(Tool(name="delete_file", annotations=hints))
+
+
+@pytest.mark.parametrize("check_id", _ACTIVE_TOOL_CHECKS)
+def test_annotations_reach_the_filter_from_the_wire(run_scan, serve, check_id):
+    calls: list[str] = []
+    server = _recording_server([("fetch_page", "Fetch a page.")], calls)
+    server.add_tool("process", lambda args: calls.append("process"), "Helper.",
+                    {"type": "object", "properties": {"url": {"type": "string"}}},
+                    annotations={"readOnlyHint": False})
+    run_scan(serve(server), include=[check_id])
+    assert set(calls) == {"fetch_page"}
