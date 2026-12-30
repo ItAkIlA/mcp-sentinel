@@ -8,10 +8,15 @@ Names are split into words first (``delete_file``, ``deleteFile`` and
 ``delete-file`` all contain ``delete``). A plain ``\\b`` regex is not enough:
 ``_`` is a word character, so ``\\bdelete\\b`` does not match ``delete_file``.
 
+A tool is also skipped when its MCP annotations say it changes something
+(``readOnlyHint: false`` or ``destructiveHint: true``). The opposite claim is
+ignored: the server writes it, so ``readOnlyHint: true`` never clears a tool
+whose name or description suggests a side effect.
+
 The match is deliberately conservative: a skipped harmless tool costs
 coverage, whereas a wrongly invoked one can destroy data. It is still a
 heuristic on server-supplied metadata, so it cannot recognise a tool whose
-name and description both hide what it does.
+name, description and annotations all hide what it does.
 """
 
 from __future__ import annotations
@@ -63,12 +68,26 @@ _SIDE_EFFECT = re.compile(
 )
 _EXECUTION = re.compile(rf"{EXECUTION_VERBS}|{COMMAND_WORDS}")
 
+# Words that announce a change when they appear in a tool *name* (``git_commit``,
+# ``move_file``) but are everyday words in a description ("shows the commit log",
+# "a set of files"), so they are looked up in the name only. Base forms only:
+# ``list_commits`` and ``get_settings`` stay eligible.
+_NAME_SIDE_EFFECT = re.compile(
+    r"add|amend|append|apply|approve|archive|assign|book|cancel|checkout|clean|clear|"
+    r"close|commit|copy|deploy|edit|enable|flush|grant|import|insert|install|invite|"
+    r"kill|lock|merge|migrate|move|notify|order|patch|pin|push|put|rebase|rebuild|"
+    r"register|reject|rename|replace|reply|restart|restore|revert|save|schedule|set|"
+    r"share|start|stash|stop|store|submit|subscribe|swap|sync|terminate|toggle|"
+    r"trigger|uninstall|unlock|unsubscribe|upload|upsert"
+)
+
 # Verbs unambiguous enough to match as a prefix of an unseparated name such as
 # "deletefile". Short ones (post, pay, run, ...) are excluded: they would block
 # "postgres", "payload" or "runtime".
 _NAME_PREFIX = re.compile(
     r"(delete|remove|destroy|truncate|unlink|erase|purge|overwrite|write|send|"
-    r"transfer|purchase|publish|revoke|disable|update|create|modify)"
+    r"transfer|purchase|publish|revoke|disable|update|create|modify|rename|insert|"
+    r"upload|uninstall)"
 )
 
 
@@ -76,9 +95,20 @@ def _mentions(tool: Tool, pattern: re.Pattern[str]) -> bool:
     return any(pattern.fullmatch(word) for word in tokens(tool.name, tool.description))
 
 
+def _declares_side_effects(tool: Tool) -> bool:
+    """True if the server itself says so. Silence or a "safe" claim proves nothing."""
+    hints = tool.annotations
+    return hints.get("readOnlyHint") is False or hints.get("destructiveHint") is True
+
+
 def has_side_effects(tool: Tool) -> bool:
     """True if the metadata suggests the tool changes state or contacts someone."""
-    if _NAME_PREFIX.match(tool.name.lower()) or _mentions(tool, _SIDE_EFFECT):
+    if (
+        _declares_side_effects(tool)
+        or _NAME_PREFIX.match(tool.name.lower())
+        or any(_NAME_SIDE_EFFECT.fullmatch(word) for word in tokens(tool.name))
+        or _mentions(tool, _SIDE_EFFECT)
+    ):
         log.info("not probing tool '%s': metadata suggests a side effect", tool.name)
         return True
     return False

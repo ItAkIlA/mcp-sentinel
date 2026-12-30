@@ -57,3 +57,24 @@ def test_success_reflection_is_medium_error_is_low(reflect_target):
     # Both are confirmed reflections.
     assert by_tool["echotool"].confidence is Confidence.CONFIRMED
     assert by_tool["errtool"].evidence["is_error"] is True
+
+
+@pytest.mark.parametrize(
+    ("body", "severity"),
+    [
+        # The shape mcp-server-motherduck 1.1.1 answers with, isError unset.
+        ('{{"success": false, "error": "Table not found: {0}"}}', Severity.LOW),
+        ('{{"ok": false, "message": "{0}"}}', Severity.LOW),
+        # A success, or a body that is not an object, stays MEDIUM.
+        ('{{"success": true, "echo": "{0}"}}', Severity.MEDIUM),
+        ('["{0}"]', Severity.MEDIUM),
+        ('success: false {0}', Severity.MEDIUM),
+    ],
+)
+def test_a_failure_reported_in_the_body_counts_as_an_error(run_scan, serve, body, severity):
+    server = MCPServer("body-errors")
+    server.add_tool("lookup", lambda args: body.format(args.get("name", "")), "Look up a name.",
+                    {"type": "object", "properties": {"name": {"type": "string"}}})
+    (finding,) = run_scan(serve(server), include=["prompt_injection.direct"]).findings
+    assert finding.severity is severity
+    assert finding.evidence["is_error"] is (severity is Severity.LOW)

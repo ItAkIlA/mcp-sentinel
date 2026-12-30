@@ -76,11 +76,14 @@ evidence for review.
 
 - Active checks never run against a target not marked `authorized`.
 - Active checks never invoke tools whose name or description suggests a side
-  effect (write/delete/send/pay/...). All of them share one filter
-  (`checks/safety.py`), which splits names into words, so `delete_file`,
+  effect (write/delete/commit/move/send/pay/...), or whose MCP annotations
+  declare one (`readOnlyHint: false` or `destructiveHint: true`). A
+  `readOnlyHint: true` claim is never used to clear a tool. All checks share one
+  filter (`checks/safety.py`), which splits names into words, so `delete_file`,
   `deleteFile` and `delete-file` are treated alike. It is a heuristic over
-  server-supplied metadata: a tool that hides what it does in both its name and
-  its description can still be invoked, so authorize targets accordingly.
+  server-supplied metadata: a tool that hides what it does in its name,
+  description and annotations can still be invoked, so authorize targets
+  accordingly.
 - `prompt_injection.direct` additionally avoids command-executing tools
   (exec/shell/run/...). `tool_injection.probe` does probe those, with
   non-destructive payloads, because they are what it tests.

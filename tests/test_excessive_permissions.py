@@ -16,13 +16,15 @@ import pytest
 
 from mcp_sentinel.checks.excessive_permissions import ExcessivePermissionsCheck
 from mcp_sentinel.checks.safety import executes_code, has_side_effects
+from mcp_sentinel.mcp.server import MCPServer
 from mcp_sentinel.mcp.types import Tool
-from mcp_sentinel.models import Severity
+from mcp_sentinel.models import Confidence, Severity
 
 _CHECK = ExcessivePermissionsCheck()
 
 EXEC = "arbitrary-command-execution"
 DESTRUCTIVE = "destructive-filesystem-write"
+WRITE = "filesystem-write"
 READ = "filesystem-read"
 DATABASE = "raw-database-access"
 NETWORK = "network-egress"
@@ -131,7 +133,7 @@ def test_ordinary_names_are_not_flagged(name: str, params: list[str]) -> None:
     ("word", "label"),
     [
         ("system", EXEC), ("eval", EXEC), ("path", READ), ("cat", READ),
-        ("query", DATABASE), ("database", DATABASE), ("request", NETWORK),
+        ("query", DATABASE), ("request", NETWORK),
         ("fetch", NETWORK), ("token", SECRETS), ("env", SECRETS),
         ("root", PRIVILEGED), ("grant", PRIVILEGED),
     ],
@@ -140,6 +142,56 @@ def test_ambiguous_word_still_counts_as_a_whole_name(word: str, label: str) -> N
     # These were detected before tokenisation; narrowing must not lose them.
     assert label in _caps(word)
     assert label in _caps("tool", word)
+
+
+# Tools of server-filesystem 2.6.0 and mcp-server-motherduck 1.1.1, with the
+# capability their source code gives them. The first three were "filesystem-read",
+# move_file and copy_file nothing, and the two list_* tools "raw-database-access".
+@pytest.mark.parametrize(
+    ("name", "params", "expected"),
+    [
+        ("append_file", ["path", "content"], {WRITE: Severity.MEDIUM}),
+        ("create_directory", ["path"], {WRITE: Severity.MEDIUM}),
+        ("edit_file", ["path", "edits"], {DESTRUCTIVE: Severity.HIGH}),
+        ("move_file", ["source", "destination"], {DESTRUCTIVE: Severity.HIGH}),
+        ("copy_file", ["source", "destination"], {WRITE: Severity.MEDIUM}),
+        ("write_file", ["path", "content"], {DESTRUCTIVE: Severity.HIGH}),
+        ("read_text_file", ["path"], {READ: Severity.MEDIUM}),
+        ("list_directory", ["path"], {READ: Severity.MEDIUM}),
+        ("list_tables", ["database", "schema"], {}),
+        ("list_columns", ["table", "database", "schema"], {}),
+        ("execute_query", ["sql"], {DATABASE: Severity.HIGH}),
+    ],
+)
+def test_capabilities_of_real_server_tools(
+    name: str, params: list[str], expected: dict[str, Severity]
+) -> None:
+    assert _caps(name, *params) == expected
+
+
+def test_database_still_counts_as_a_tool_name() -> None:
+    assert DATABASE in _caps("database")
+    assert DATABASE in _caps("drop_database")
+
+
+def _findings(run_scan, serve, name: str, *params: str):
+    server = MCPServer("permissions")
+    server.add_tool(name, lambda args: "ok", "Helper.", _tool(name, *params).input_schema)
+    return run_scan(serve(server), include=["excessive_permissions.capability"]).findings
+
+
+def test_free_form_parameters_are_part_of_the_capability_finding(run_scan, serve) -> None:
+    # One tool, one finding: server-filesystem got two for each of its tools.
+    (finding,) = _findings(run_scan, serve, "read_file", "path")
+    assert finding.evidence["capability"] == READ
+    assert finding.evidence["unconstrained_parameters"] == ["path"]
+
+
+def test_a_lone_free_form_parameter_is_reported_without_overclaiming(run_scan, serve) -> None:
+    (finding,) = _findings(run_scan, serve, "convert_to_markdown", "uri")
+    assert "Unconstrained sensitive parameter 'uri'" in finding.title
+    assert finding.severity is Severity.LOW
+    assert finding.confidence is Confidence.TENTATIVE
 
 
 @pytest.mark.parametrize(

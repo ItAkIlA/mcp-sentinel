@@ -34,6 +34,9 @@ class Tool(BaseModel):
     name: str
     description: str = ""
     input_schema: dict[str, Any] = Field(default_factory=dict, alias="inputSchema")
+    # Behaviour hints (``readOnlyHint``, ``destructiveHint``, ...) as the server
+    # declares them. Claims, not facts: only ever a reason to be more careful.
+    annotations: dict[str, Any] = Field(default_factory=dict)
 
     model_config = {"populate_by_name": True}
 
@@ -42,6 +45,7 @@ class Tool(BaseModel):
     # malformed metadata is a signal, not a reason to crash the scan.
     _c_desc = field_validator("description", mode="before")(_coerce_str)
     _c_schema = field_validator("input_schema", mode="before")(_coerce_dict)
+    _c_annotations = field_validator("annotations", mode="before")(_coerce_dict)
 
     @property
     def text_parameters(self) -> list[str]:

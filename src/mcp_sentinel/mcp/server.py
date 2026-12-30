@@ -23,8 +23,9 @@ ToolFunc = Callable[[JsonDict], Any]
 
 class ToolSpec:
     def __init__(self, name: str, func: ToolFunc, description: str,
-                 input_schema: JsonDict | None) -> None:
+                 input_schema: JsonDict | None, annotations: JsonDict | None = None) -> None:
         self.name = name
+        self.annotations = annotations
         self.func = func
         self.description = description
         self.input_schema = input_schema or {"type": "object", "properties": {}}
@@ -82,8 +83,9 @@ class MCPServer:
         return deco
 
     def add_tool(self, name: str, func: ToolFunc, description: str = "",
-                 input_schema: JsonDict | None = None) -> None:
-        self._tools[name] = ToolSpec(name, func, description, input_schema)
+                 input_schema: JsonDict | None = None,
+                 annotations: JsonDict | None = None) -> None:
+        self._tools[name] = ToolSpec(name, func, description, input_schema, annotations)
 
     def add_resource(self, uri: str, text: str, mime: str = "text/plain",
                      name: str | None = None, description: str = "") -> None:
@@ -161,7 +163,8 @@ class MCPServer:
             return None
         if method == "tools/list":
             return {"tools": [
-                {"name": t.name, "description": t.description, "inputSchema": t.input_schema}
+                {"name": t.name, "description": t.description, "inputSchema": t.input_schema,
+                 **({"annotations": t.annotations} if t.annotations else {})}
                 for t in self._tools.values()
             ]}
         if method == "resources/list":

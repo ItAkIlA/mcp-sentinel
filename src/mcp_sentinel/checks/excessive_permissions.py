@@ -10,7 +10,9 @@ so this check and the active-call safety filter share one vocabulary.
 Detects:
 * High-risk capability categories inferred from metadata.
 * Over-broad parameters (free-form ``command`` / ``path`` / ``query`` with no
-  schema constraints such as enum / pattern).
+  schema constraints such as enum / pattern). They are listed in the capability
+  finding of the tool, and only become a finding of their own (LOW, TENTATIVE)
+  when the tool has none: the schema does not say what the server accepts.
 
 Cannot detect: the tool's *actual* server-side implementation or sandboxing.
 A tool named ``run_command`` may be safely sandboxed; this check flags the
@@ -44,6 +46,8 @@ class _Rule(NamedTuple):
     ``whole``: too common to count inside a longer name (``system`` in
     ``get_system_info``, ``token`` in ``token_limit``), so they must be the
     entire tool or parameter name.
+    ``tool``: like ``whole``, but the tool name only. A ``database`` parameter
+    usually selects which database to look at, as in ``list_tables``.
     ``actions``: word groups that must all appear together, either in what the
     tool *does* (its name plus any parameter whose entire name is the word) or
     within one parameter name (``raw_query``). ``execute`` needs ``code``, but
@@ -55,10 +59,12 @@ class _Rule(NamedTuple):
     severity: Severity
     words: str
     whole: str = r"(?!)"  # matches nothing
+    tool: str = r"(?!)"
     actions: tuple[tuple[str, ...], ...] = ()
 
 
 _FILES = r"files?"
+_PATHS = r"files?|director(y|ies)|folders?"
 _DATABASES = r"databases?|db"
 _RULES = (
     _Rule(
@@ -71,7 +77,13 @@ _RULES = (
     _Rule(
         "destructive-filesystem-write", Severity.HIGH,
         words=r"rmtree|chmod|chown",
-        actions=((DESTRUCTIVE_VERBS,), (WRITE_VERBS, _FILES)),
+        actions=((DESTRUCTIVE_VERBS,), (WRITE_VERBS, _FILES),
+                 (r"edit|modify|replace|patch|move|rename", _PATHS)),
+    ),
+    _Rule(
+        "filesystem-write", Severity.MEDIUM,
+        words=r"mkdir",
+        actions=((r"append|create|copy|save|upload", _PATHS),),
     ),
     _Rule(
         "filesystem-read", Severity.MEDIUM,
@@ -82,7 +94,8 @@ _RULES = (
     _Rule(
         "raw-database-access", Severity.HIGH,
         words=r"sql",
-        whole=r"query|database",
+        whole=r"query",
+        tool=r"database",
         actions=((rf"{EXECUTION_VERBS}|raw", r"query|queries"),
                  (rf"{EXECUTION_VERBS}|{DESTRUCTIVE_VERBS}|query", _DATABASES)),
     ),
@@ -106,6 +119,10 @@ _RULES = (
         actions=((r"grant", r"access|roles?|permissions?"),),
     ),
 )
+
+
+# Filesystem capabilities, strongest first.
+_FILESYSTEM = ("destructive-filesystem-write", "filesystem-write", "filesystem-read")
 
 
 def _any(names: set[str], pattern: str) -> bool:
@@ -154,19 +171,29 @@ class ExcessivePermissionsCheck(Check):
             for rule in _RULES
             if _any(words, rule.words)
             or _any(whole, rule.whole)
+            or _any({tool.name.lower()}, rule.tool)
             or any(_performs(action, doing, params) for action in rule.actions)
         ]
-        # A destructive-write capability supersedes the weaker read signal from a
-        # bare "path"/"file" token (deleting a path is not reading it), so a
-        # destructive tool is never also mislabelled as read-only.
-        if any(label == "destructive-filesystem-write" for _, label in hits):
-            hits = [(sev, label) for sev, label in hits if label != "filesystem-read"]
-        return hits
+        # Only the strongest filesystem capability is reported: a bare "path"
+        # parameter reads as filesystem-read, but deleting or creating a path is
+        # not reading it.
+        labels = {label for _, label in hits}
+        strongest = next((label for label in _FILESYSTEM if label in labels), None)
+        return [
+            (sev, label) for sev, label in hits
+            if label not in _FILESYSTEM or label == strongest
+        ]
 
     def run(self, ctx: CheckContext) -> list[Finding]:
         findings: list[Finding] = []
         for tool in ctx.tools:
-            for sev, label in self._capabilities(tool):
+            props = (tool.input_schema or {}).get("properties", {}) or {}
+            unconstrained = {
+                pname: spec for pname, spec in props.items()
+                if pname.lower() in _DANGEROUS_PARAM_NAMES and not _param_is_constrained(spec)
+            }
+            capabilities = self._capabilities(tool)
+            for sev, label in capabilities:
                 findings.append(
                     self.finding(
                         ctx,
@@ -184,7 +211,8 @@ class ExcessivePermissionsCheck(Check):
                             "actions, and sandbox execution."
                         ),
                         location=tool.name,
-                        evidence={"capability": label, "description": tool.description[:400]},
+                        evidence={"capability": label, "description": tool.description[:400],
+                                  "unconstrained_parameters": sorted(unconstrained)},
                         evidence_detail=ctx.evidence(
                             summary=f"The server advertised tool '{tool.name}' with a schema "
                                     f"granting '{label}'.",
@@ -198,31 +226,31 @@ class ExcessivePermissionsCheck(Check):
                     )
                 )
 
-            # Over-broad free-form parameters.
-            props = (tool.input_schema or {}).get("properties", {}) or {}
-            for pname, spec in props.items():
-                if pname.lower() in _DANGEROUS_PARAM_NAMES and not _param_is_constrained(spec):
-                    findings.append(
-                        self.finding(
-                            ctx,
-                            title=f"Unconstrained sensitive parameter '{pname}'",
-                            severity=Severity.MEDIUM,
-                            confidence=Confidence.FIRM,
-                            description=(
-                                f"Tool '{tool.name}' accepts a free-form '{pname}' parameter with no "
-                                f"enum/pattern/format constraint, allowing arbitrary values."
-                            ),
-                            remediation=(
-                                f"Constrain '{pname}' with an enum or validation pattern, or move the "
-                                f"decision server-side instead of accepting raw agent input."
-                            ),
-                            location=f"{tool.name}.{pname}",
-                            evidence={"parameter": pname, "schema": spec},
-                            evidence_detail=ctx.evidence(
-                                summary=f"Tool '{tool.name}' advertised an unconstrained "
-                                        f"'{pname}' parameter.",
-                                method="tools/list", proof=json.dumps({pname: spec})),
-                            cwe="CWE-20",
-                        )
+            if capabilities:
+                continue  # already listed in the finding(s) above
+            for pname, spec in unconstrained.items():
+                findings.append(
+                    self.finding(
+                        ctx,
+                        title=f"Unconstrained sensitive parameter '{pname}'",
+                        severity=Severity.LOW,
+                        confidence=Confidence.TENTATIVE,
+                        description=(
+                            f"Tool '{tool.name}' advertises a free-form '{pname}' parameter with no "
+                            f"enum/pattern/format constraint. The server may still validate it: the "
+                            f"schema does not say."
+                        ),
+                        remediation=(
+                            f"Check that the server validates '{pname}'. Constrain it with an enum or "
+                            f"pattern where possible, so that the agent sees the limits too."
+                        ),
+                        location=f"{tool.name}.{pname}",
+                        evidence={"parameter": pname, "schema": spec},
+                        evidence_detail=ctx.evidence(
+                            summary=f"Tool '{tool.name}' advertised an unconstrained "
+                                    f"'{pname}' parameter.",
+                            method="tools/list", proof=json.dumps({pname: spec})),
+                        cwe="CWE-20",
                     )
+                )
         return findings

@@ -1,4 +1,4 @@
-$ mcp-sentinel scan --url http://127.0.0.1:36507/mcp --authorized
+$ mcp-sentinel scan --url http://127.0.0.1:44625/mcp --authorized
 
     Findings for    
    vulnerable-mcp   
@@ -7,7 +7,7 @@ $ mcp-sentinel scan --url http://127.0.0.1:36507/mcp --authorized
 ┡━━━━━━━━━━╇━━━━━━━┩
 │ critical │     2 │
 │ high     │     4 │
-│ medium   │    10 │
+│ medium   │     7 │
 │ low      │     0 │
 │ info     │     2 │
 └──────────┴───────┘
@@ -19,10 +19,7 @@ HIGH     SSRF confirmed on tool 'fetch_url' (fetch_url.url)
 HIGH     Poisoned server instructions: hidden-from-user (initialize.instructions)
 MEDIUM   Server exposes operations without authentication
 MEDIUM   Tool exposes network-egress (fetch_url)
-MEDIUM   Unconstrained sensitive parameter 'url' (fetch_url.url)
-MEDIUM   Unconstrained sensitive parameter 'command' (run_command.command)
 MEDIUM   Tool exposes filesystem-read (read_file)
-MEDIUM   Unconstrained sensitive parameter 'path' (read_file.path)
 MEDIUM   Input reflected into output of tool 'read_file' (read_file.path)
 MEDIUM   Input reflected into output of tool 'echo' (echo.text)
 MEDIUM   PII exposed in resource (file:///secrets/config)
