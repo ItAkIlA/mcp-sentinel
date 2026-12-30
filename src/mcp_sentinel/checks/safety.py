@@ -42,19 +42,26 @@ def tokens(*parts: str) -> set[str]:
     return out
 
 
-# Verbs with their inflections, matched against one whole lowercase word.
-_SIDE_EFFECT = re.compile(
+# Verbs with their inflections, matched against one whole lowercase word. The
+# public groups are also what ``excessive_permissions`` reports on, so a verb
+# added here reaches both the filter and the report.
+WRITE_VERBS = r"write|writes|writing|wrote|written"
+DESTRUCTIVE_VERBS = (
     r"delet(e|es|ed|ing|ion)|remov(e|es|ed|ing|al)|drop(s|ped|ping)?|unlink(s|ed|ing)?|"
     r"destroy(s|ed|ing)?|truncat(e|es|ed|ing)|eras(e|es|ed|ing)|wip(e|es|ed|ing)|"
-    r"purg(e|es|ed|ing)|(over)?(write|writes|writing|wrote|written)|"
+    rf"purg(e|es|ed|ing)|over({WRITE_VERBS})"
+)
+EXECUTION_VERBS = r"exec(s|ute|utes|uted|uting)?|run(s|ning)?"
+COMMAND_WORDS = r"shells?|commands?|cmds?"
+
+_SIDE_EFFECT = re.compile(
+    rf"{DESTRUCTIVE_VERBS}|{WRITE_VERBS}|"
     r"sends?|sending|sent|e?mail(s|ed|ing)?|pay(s|ing|ment|ments)?|paid|"
     r"transfer(s|red|ring)?|purchas(e|es|ed|ing)|buy(s|ing)?|publish(es|ed|ing)?|"
     r"post(s|ed|ing)?|reset(s|ting)?|revok(e|es|ed|ing)|disabl(e|es|ed|ing)|"
     r"updat(e|es|ed|ing)|creat(e|es|ed|ing)|modif(y|ies|ied|ying)"
 )
-_EXECUTION = re.compile(
-    r"exec(s|ute|utes|uted|uting)?|shells?|commands?|cmds?|run(s|ning)?"
-)
+_EXECUTION = re.compile(rf"{EXECUTION_VERBS}|{COMMAND_WORDS}")
 
 # Verbs unambiguous enough to match as a prefix of an unseparated name such as
 # "deletefile". Short ones (post, pay, run, ...) are excluded: they would block
