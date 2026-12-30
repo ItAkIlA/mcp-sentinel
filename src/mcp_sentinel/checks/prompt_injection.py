@@ -80,6 +80,11 @@ class IndirectPromptInjectionCheck(Check):
                         ),
                         location=location,
                         evidence={"signature": label, "snippet": snippet},
+                        evidence_detail=ctx.source_evidence(
+                            source, location,
+                            summary=f"Stored '{label}' content in the {source} would enter an "
+                                    f"agent's context.",
+                            proof=snippet),
                         cwe="CWE-94",
                     )
                 )
@@ -152,6 +157,10 @@ class DirectPromptInjectionCheck(Check):
                     location=f"{tool.name}.{param}",
                     evidence={"canary": canary, "parameter": param,
                               "is_error": is_error, "output_excerpt": out_text[:500]},
+                    evidence_detail=ctx.evidence(
+                        summary=f"A canary sent to '{tool.name}.{param}' was reflected verbatim in "
+                                f"the tool's {'error' if is_error else 'result'} output.",
+                        method="tools/call", needle=canary, payload=payload, proof=out_text[:500]),
                     cwe="CWE-94",
                     references=[
                         "https://owasp.org/www-project-top-10-for-large-language-model-applications/",

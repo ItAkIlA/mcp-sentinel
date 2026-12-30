@@ -176,6 +176,11 @@ class SSRFCheck(Check):
                             ),
                             location=f"{tool.name}.{param}",
                             evidence={"callback_url": payload_url, "parameter": param},
+                            evidence_detail=ctx.evidence(
+                                summary=f"Tool '{tool.name}' fetched the canary URL; the loopback "
+                                        f"listener received a request for /{token}.",
+                                method="tools/call", needle=token, payload=payload_url,
+                                proof=f"out-of-band callback received: GET /{token}"),
                             cwe="CWE-918",
                             references=["https://cwe.mitre.org/data/definitions/918.html"],
                         )
@@ -222,6 +227,10 @@ class SSRFCheck(Check):
                     evidence={"payload_url": payload_url, "parameter": param,
                               "correlation_token": token,
                               "verify": "check your interactsh / Burp Collaborator for this token"},
+                    evidence_detail=ctx.evidence(
+                        summary=f"An out-of-band payload was delivered to '{tool.name}'; "
+                                f"confirmation is manual on your collaborator.",
+                        method="tools/call", needle=token, payload=payload_url, proof=None),
                     cwe="CWE-918",
                     references=["https://cwe.mitre.org/data/definitions/918.html"],
                 )

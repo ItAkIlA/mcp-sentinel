@@ -57,6 +57,9 @@ class AuthCheck(Check):
                         "authentication to test. Review the host process's access controls instead."
                     ),
                     remediation="Ensure local MCP servers are only reachable by trusted processes.",
+                    evidence_detail=ctx.evidence(
+                        summary="Non-HTTP transport has no transport-level authentication to test.",
+                        exchanges=[]),
                 )
             ]
 
@@ -89,6 +92,11 @@ class AuthCheck(Check):
                         "reject requests lacking a valid token with 401."
                     ),
                     evidence={"probe": "tools/list without Authorization header", "result": "200"},
+                    evidence_detail=ctx.evidence(
+                        summary="tools/list returned a tool listing to a request with no "
+                                "Authorization header, though a token is configured.",
+                        method="tools/list",
+                        proof="HTTP 200 with a tool listing and no Authorization header"),
                     cwe="CWE-306",
                     references=["https://cwe.mitre.org/data/definitions/306.html"],
                 )
@@ -111,6 +119,11 @@ class AuthCheck(Check):
                         "or ensure it is bound to loopback and not network-reachable."
                     ),
                     evidence={"probe": "tools/list without Authorization header", "result": "200"},
+                    evidence_detail=ctx.evidence(
+                        summary="tools/list returned a tool listing with no credentials and none "
+                                "configured for the target.",
+                        method="tools/list",
+                        proof="HTTP 200 with a tool listing and no Authorization header"),
                     cwe="CWE-306",
                 )
             ]
@@ -130,6 +143,10 @@ class AuthCheck(Check):
                     remediation="Re-run the check, or verify authentication manually.",
                     evidence={"probe": "tools/list without Authorization header",
                               "result": str(error)},
+                    evidence_detail=ctx.evidence(
+                        summary="The unauthenticated tools/list probe failed without an "
+                                "authentication error.",
+                        method="tools/list", proof=str(error)),
                 )
             ]
 
@@ -147,5 +164,8 @@ class AuthCheck(Check):
                 remediation="No action required; verify authorization granularity separately.",
                 evidence={"probe": "tools/list without Authorization header",
                           "result": str(status or "rejected")},
+                evidence_detail=ctx.evidence(
+                    summary="The unauthenticated tools/list probe was rejected.",
+                    method="tools/list", proof=str(status or "rejected")),
             )
         ]

@@ -12,9 +12,14 @@ import enum
 import re
 import urllib.parse
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from mcp_sentinel.mcp.exchange import Exchange
 
 REDACTED = "***REDACTED***"
 
@@ -239,6 +244,76 @@ def _scrub(value: Any, credentials: list[str]) -> Any:
     return value
 
 
+def _redact_secrets_deep(value: Any, limit: int | None = None) -> Any:
+    """Recursively mask known secret patterns in every string of ``value``."""
+    from mcp_sentinel.payloads.secrets import redact_secrets_in_text
+
+    if isinstance(value, str):
+        redacted = redact_secrets_in_text(value)
+        if limit and len(redacted) > limit:
+            redacted = redacted[:limit] + "...<truncated>"
+        return redacted
+    if isinstance(value, dict):
+        return {k: _redact_secrets_deep(v, limit) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_secrets_deep(v, limit) for v in value]
+    return value
+
+
+def _deep_redact(value: Any, credentials: list[str]) -> Any:
+    """Remove operator credentials, then mask known secret patterns."""
+    return _redact_secrets_deep(_scrub(value, credentials))
+
+
+class Evidence(BaseModel):
+    """The concrete, redacted proof behind a finding.
+
+    ``payload`` is what the scanner sent that triggered the finding (active
+    checks), ``proof`` is the exact response text/field that demonstrates it,
+    and ``exchanges`` are redacted snapshots of the JSON-RPC exchange(s) it came
+    from, referenced by ``exchange_ids``. A reader can replay the payload and
+    see the same proof, which is what makes a verdict checkable. ``proof`` is
+    left ``None`` when the finding is not directly observed (e.g. out-of-band
+    SSRF verified on a collaborator), keeping the confidence level honest.
+    """
+
+    summary: str
+    payload: Any = None
+    proof: str | None = None
+    exchange_ids: list[str] = Field(default_factory=list)
+    exchanges: list[dict[str, Any]] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _mask_secrets(self) -> Evidence:
+        # Defence in depth: no known-secret pattern survives into a finding even
+        # if a check builds Evidence directly. Operator-credential scrubbing
+        # needs the target and happens in build_evidence() / redacted().
+        self.payload = _redact_secrets_deep(self.payload)
+        if self.proof is not None:
+            self.proof = _redact_secrets_deep(self.proof)
+        self.exchanges = _redact_secrets_deep(self.exchanges)
+        return self
+
+
+def build_evidence(
+    target: Target,
+    exchanges: Sequence[Exchange],
+    *,
+    summary: str,
+    payload: Any = None,
+    proof: str | None = None,
+) -> Evidence:
+    """Build evidence bound to ``exchanges``, redacted from the start."""
+    credentials = target.credential_values()
+    return Evidence(
+        summary=summary,
+        payload=_deep_redact(payload, credentials),
+        proof=_deep_redact(proof, credentials) if proof is not None else None,
+        exchange_ids=[ex.id for ex in exchanges],
+        exchanges=[_deep_redact(ex.model_dump(mode="json"), credentials) for ex in exchanges],
+    )
+
+
 class Finding(BaseModel):
     """A single security observation produced by a check."""
 
@@ -251,6 +326,7 @@ class Finding(BaseModel):
     description: str
     remediation: str
     evidence: dict[str, Any] = Field(default_factory=dict)
+    evidence_detail: Evidence | None = None
     references: list[str] = Field(default_factory=list)
     cwe: str | None = None
     # Where in the server the issue was found (tool name, resource uri, ...).
@@ -266,21 +342,7 @@ class Finding(BaseModel):
         can grow unbounded. This is a defence-in-depth choke point: individual
         checks need not remember to redact.
         """
-        from mcp_sentinel.payloads.secrets import redact_secrets_in_text
-
-        def _clean(value: Any) -> Any:
-            if isinstance(value, str):
-                redacted = redact_secrets_in_text(value)
-                if len(redacted) > 4000:
-                    redacted = redacted[:4000] + "...<truncated>"
-                return redacted
-            if isinstance(value, dict):
-                return {k: _clean(val) for k, val in value.items()}
-            if isinstance(value, list):
-                return [_clean(item) for item in value]
-            return value
-
-        return {key: _clean(val) for key, val in v.items()}
+        return _redact_secrets_deep(v, limit=4000)
 
 
 class CheckResult(BaseModel):
@@ -319,6 +381,9 @@ class ScanResult(BaseModel):
         """
         credentials = self.target.credential_values()
 
+        def clean_ev(ev: Evidence | None) -> Evidence | None:
+            return Evidence(**_scrub(ev.model_dump(mode="json"), credentials)) if ev else None
+
         def clean(model: Any, *fields: str, **changes: Any) -> Any:
             scrubbed = {f: _scrub(getattr(model, f), credentials) for f in fields}
             return model.model_copy(update={**scrubbed, **changes})
@@ -330,7 +395,8 @@ class ScanResult(BaseModel):
             target=clean(target, "name", "url", "command", "oob_url", "notes", oauth=oauth),
             check_results=[
                 clean(cr, "target", "error", findings=[
-                    clean(f, "title", "target", "description", "location", "evidence")
+                    clean(f, "title", "target", "description", "location", "evidence",
+                          evidence_detail=clean_ev(f.evidence_detail))
                     for f in cr.findings
                 ])
                 for cr in self.check_results

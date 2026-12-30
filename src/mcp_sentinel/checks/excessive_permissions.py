@@ -18,6 +18,7 @@ exposed capability for review, not a confirmed exploit. Findings are therefore
 
 from __future__ import annotations
 
+import json
 import re
 
 from mcp_sentinel.checks.base import Check, CheckContext
@@ -99,6 +100,12 @@ class ExcessivePermissionsCheck(Check):
                         ),
                         location=tool.name,
                         evidence={"capability": label, "description": tool.description[:400]},
+                        evidence_detail=ctx.evidence(
+                            summary=f"The server advertised tool '{tool.name}' with a schema "
+                                    f"granting '{label}'.",
+                            method="tools/list",
+                            proof=json.dumps({"name": tool.name, "inputSchema": tool.input_schema}),
+                        ),
                         cwe="CWE-250",
                         references=[
                             "https://owasp.org/www-project-top-10-for-large-language-model-applications/",
@@ -126,6 +133,10 @@ class ExcessivePermissionsCheck(Check):
                             ),
                             location=f"{tool.name}.{pname}",
                             evidence={"parameter": pname, "schema": spec},
+                            evidence_detail=ctx.evidence(
+                                summary=f"Tool '{tool.name}' advertised an unconstrained "
+                                        f"'{pname}' parameter.",
+                                method="tools/list", proof=json.dumps({pname: spec})),
                             cwe="CWE-20",
                         )
                     )

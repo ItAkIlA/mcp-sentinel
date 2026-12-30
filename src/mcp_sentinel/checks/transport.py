@@ -24,12 +24,16 @@ from __future__ import annotations
 
 import ipaddress
 import urllib.parse
+from typing import TYPE_CHECKING
 
 from mcp_sentinel.checks.base import Check, CheckContext
 from mcp_sentinel.mcp.client import HTTPClient
 from mcp_sentinel.mcp.types import MCPError, is_tool_listing
 from mcp_sentinel.models import Category, Confidence, Finding, Severity, Transport
 from mcp_sentinel.registry import register
+
+if TYPE_CHECKING:
+    from mcp_sentinel.mcp.exchange import Exchange
 
 _SPOOFED_ORIGIN = "https://mcp-sentinel.test"
 
@@ -82,6 +86,9 @@ class PlaintextTransportCheck(Check):
                 remediation="Serve the MCP endpoint over HTTPS (TLS) and redirect http to https.",
                 location=host,
                 evidence={"url": ctx.target.url, "scheme": "http"},
+                evidence_detail=ctx.evidence(
+                    summary="The configured endpoint uses the http:// scheme to a non-loopback host.",
+                    payload=ctx.target.url, exchanges=[]),
                 cwe="CWE-319",
                 references=["https://cwe.mitre.org/data/definitions/319.html"],
             )
@@ -96,8 +103,13 @@ class OriginValidationCheck(Check):
     description = "Test whether the server validates the Origin header (DNS-rebinding protection)."
     active = True
 
-    def _probe(self, ctx: CheckContext, extra_headers: dict[str, str]) -> MCPError | None:
-        """List tools from a short-lived client; return the error, if any."""
+    def _probe(self, ctx: CheckContext,
+               extra_headers: dict[str, str]) -> tuple[MCPError | None, Exchange | None]:
+        """List tools from a short-lived client sharing the scan's recorder.
+
+        Returns ``(error, exchange)`` where ``exchange`` is the probe's last
+        recorded exchange, used as evidence.
+        """
         client = HTTPClient(
             url=ctx.target.url or "",
             auth_token=ctx.target.auth_token,
@@ -105,17 +117,19 @@ class OriginValidationCheck(Check):
             timeout=ctx.client.timeout if isinstance(ctx.client, HTTPClient) else 15.0,
             oauth=ctx.target.oauth,
             min_interval=getattr(ctx.client, "min_interval", 0.0),
+            recorder=ctx.client.recorder,
         )
+        error: MCPError | None = None
         try:
             client.initialize()
-            result = client.call("tools/list")
+            if not is_tool_listing(client.call("tools/list")):
+                error = MCPError("response was not a tool listing")
         except MCPError as e:
-            return e
-        if not is_tool_listing(result):
-            return MCPError("response was not a tool listing")
-        return None
+            error = e
+        return error, ctx.client.recorder.last
 
-    def _inconclusive(self, ctx: CheckContext, error: MCPError) -> Finding:
+    def _inconclusive(self, ctx: CheckContext, error: MCPError,
+                      exchange: Exchange | None) -> Finding:
         return self.finding(
             ctx,
             title="Origin validation test inconclusive",
@@ -128,18 +142,21 @@ class OriginValidationCheck(Check):
             ),
             remediation="Re-run the check, or verify Origin validation manually.",
             evidence={"spoofed_origin": _SPOOFED_ORIGIN, "result": str(error)},
+            evidence_detail=ctx.evidence(
+                summary="The spoofed-Origin probe failed for a reason unrelated to Origin validation.",
+                exchanges=[exchange] if exchange else [], proof=str(error)),
         )
 
     def run(self, ctx: CheckContext) -> list[Finding]:
         if ctx.target.transport != Transport.HTTP or not ctx.target.url:
             return []
 
-        error = self._probe(ctx, {"Origin": _SPOOFED_ORIGIN})
+        error, probe = self._probe(ctx, {"Origin": _SPOOFED_ORIGIN})
         if error is not None:
             # Only an explicit refusal that disappears without the spoofed
             # Origin is attributable to Origin validation.
-            if not _is_refusal(error) or self._probe(ctx, {}) is not None:
-                return [self._inconclusive(ctx, error)]
+            if not _is_refusal(error) or self._probe(ctx, {})[0] is not None:
+                return [self._inconclusive(ctx, error, probe)]
             return [
                 self.finding(
                     ctx,
@@ -152,6 +169,10 @@ class OriginValidationCheck(Check):
                     ),
                     remediation="No action required.",
                     evidence={"spoofed_origin": _SPOOFED_ORIGIN, "result": "rejected"},
+                    evidence_detail=ctx.evidence(
+                        summary="A request carrying a spoofed Origin was rejected; the same request "
+                                "without it succeeded.",
+                        exchanges=[probe] if probe else [], proof=str(error)),
                 )
             ]
         return [
@@ -172,6 +193,10 @@ class OriginValidationCheck(Check):
                 ),
                 location=urllib.parse.urlparse(ctx.target.url).hostname or ctx.target.url,
                 evidence={"spoofed_origin": _SPOOFED_ORIGIN, "result": "accepted"},
+                evidence_detail=ctx.evidence(
+                    summary="The server answered a request carrying a spoofed Origin header.",
+                    exchanges=[probe] if probe else [],
+                    proof=f"HTTP 200 answered with Origin: {_SPOOFED_ORIGIN}"),
                 cwe="CWE-350",
                 references=[
                     "https://modelcontextprotocol.io/",

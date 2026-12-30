@@ -12,6 +12,7 @@ exchange must be redacted before it leaves the process.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import Any
 
@@ -65,6 +66,22 @@ class ExchangeRecorder:
     @property
     def last(self) -> Exchange | None:
         return self.exchanges[-1] if self.exchanges else None
+
+    def last_matching(self, method: str | None = None,
+                      needle: str | None = None) -> Exchange | None:
+        """Most recent exchange matching ``method`` and containing ``needle``.
+
+        ``needle`` is searched in the request message and the response body, so
+        a check can pin the exact exchange that carried its payload or proof.
+        """
+        for ex in reversed(self.exchanges):
+            if method is not None and ex.method != method:
+                continue
+            if needle is not None and needle not in json.dumps(ex.request) \
+                    and needle not in (ex.response_body or ""):
+                continue
+            return ex
+        return None
 
     def record(
         self,

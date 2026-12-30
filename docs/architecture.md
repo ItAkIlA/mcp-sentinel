@@ -29,7 +29,17 @@ Both clients record every JSON-RPC exchange (`mcp/exchange.py`): the message as
 sent, the raw reply or transport error, timing and HTTP status. Header values are
 hidden at capture, except known protocol headers such as `Origin`. Params and
 bodies are kept raw in memory, so an exchange must be redacted before it leaves
-the process. Exchanges are not yet attached to findings or written to reports.
+the process.
+
+Every finding that makes a claim carries an `Evidence` object (`models.Evidence`):
+a one-line summary, the payload sent (active checks), the response field that
+proves it, and redacted snapshots of the exchange(s) it came from, referenced by
+id. `build_evidence` redacts operator credentials and known secrets at build
+time, so evidence is redacted from the start; `ScanResult.redacted()` repeats it
+as defence in depth. `proof` is left empty when a finding is not directly
+observed (e.g. out-of-band SSRF verified on a collaborator), keeping the
+confidence level honest. Evidence is not yet rendered in reports (that is the
+next step).
 
 Interoperability is validated against the official MCP Python SDK over both
 transports (`tests/test_sdk_interop.py`).
