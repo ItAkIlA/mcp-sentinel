@@ -102,6 +102,7 @@ class OriginValidationCheck(Check):
     category = Category.TRANSPORT
     description = "Test whether the server validates the Origin header (DNS-rebinding protection)."
     active = True
+    active_requests = "initialize and tools/list with a spoofed Origin header"
 
     def _probe(self, ctx: CheckContext,
                extra_headers: dict[str, str]) -> tuple[MCPError | None, Exchange | None]:

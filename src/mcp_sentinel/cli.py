@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from typing import Optional
@@ -16,7 +17,14 @@ from mcp_sentinel import __version__
 from mcp_sentinel.config import ConfigError, load_targets
 from mcp_sentinel.engine import Engine
 from mcp_sentinel.logging import configure_logging, printable
-from mcp_sentinel.models import OAuthConfig, ScanResult, Severity, Target, Transport
+from mcp_sentinel.models import (
+    CallStatus,
+    OAuthConfig,
+    ScanResult,
+    Severity,
+    Target,
+    Transport,
+)
 from mcp_sentinel.registry import all_checks, instantiate
 from mcp_sentinel.reporting import write_html_report, write_json_report
 
@@ -65,14 +73,41 @@ def main(
 def _print_tool_calls(result: ScanResult) -> None:
     """Say which tools the active checks called, and which they left untested."""
     called = result.calls_per_tool()
-    if called:
+    if called and not result.dry_run:
         listing = ", ".join(f"{_plain(tool)} x{n}" for tool, n in called.items())
         console.print(f"\nTool calls sent: {sum(called.values())} ({listing})")
     untested: dict[str, list[str]] = {}
     for tool, why in result.tools_not_called().items():
         untested.setdefault(why, []).append(_plain(tool))
+    label = "Would not be tested" if result.dry_run else "Not tested"
     for why, tools in untested.items():
-        console.print(f"[yellow]Not tested[/] ({why}): {', '.join(tools)}")
+        console.print(f"[yellow]{label}[/] ({why}): {', '.join(tools)}")
+
+
+def _print_plan(result: ScanResult) -> None:
+    """Output of a dry run: every request the active checks would send."""
+    result = result.redacted()
+    console.print(f"[bold]Dry run for {_plain(result.target.name)}[/]: no tool was called.")
+    planned = [c for c in result.tool_calls if c.status is CallStatus.PLANNED]
+    if planned:
+        table = Table(title=f"Tool calls a scan would send ({len(planned)})")
+        for column in ("Tool", "Check", "Arguments"):
+            table.add_column(column, overflow="fold")
+        for c in planned:
+            table.add_row(_plain(c.tool), c.check_id,
+                          _plain(json.dumps(c.arguments, ensure_ascii=False)))
+        console.print(table)
+    elif not result.errors:
+        console.print("A scan would call no tool.")
+    _print_tool_calls(result)
+    for cr in result.check_results:
+        reason = (cr.skipped_reason or "").removeprefix("dry run: ")
+        if reason.startswith("would send"):
+            console.print(f"{cr.check_id} {reason}")
+    if not result.target.authorized:
+        console.print("[yellow]The scan itself also needs --authorized.[/]")
+    for e in result.errors:
+        console.print(f"[red]{_plain(e)}[/]")
 
 
 def _print_summary(result: ScanResult) -> None:
@@ -194,6 +229,10 @@ def scan(
         help="Exact name of a tool active checks may call; repeat for each tool. "
              "Without it, no tool is called."),
     passive: bool = typer.Option(False, "--passive", help="Run passive checks only."),
+    dry_run: bool = typer.Option(
+        False, "--dry-run",
+        help="List the tool calls active checks would send, without sending any. "
+             "Does not need --authorized."),
     delay: float = typer.Option(
         0.0, "--delay",
         help="Minimum seconds between requests (rate-limit / politeness for real targets)."),
@@ -241,9 +280,12 @@ def scan(
 
     for target in targets:
         checks = instantiate(include=inc, exclude=exc, passive_only=passive)
-        engine = Engine(checks=checks, request_delay=delay)
+        engine = Engine(checks=checks, request_delay=delay, dry_run=dry_run)
         result = engine.scan(target)
-        _print_summary(result)
+        if dry_run:
+            _print_plan(result)
+        else:
+            _print_summary(result)
 
         if json_out:
             p = write_json_report(result, json_out)

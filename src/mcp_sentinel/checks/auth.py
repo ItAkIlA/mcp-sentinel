@@ -43,6 +43,7 @@ class AuthCheck(Check):
     category = Category.AUTH
     description = "Probe whether protected MCP operations require valid credentials."
     active = True
+    active_requests = "tools/list without credentials"
 
     def run(self, ctx: CheckContext) -> list[Finding]:
         if ctx.target.transport != Transport.HTTP or not isinstance(ctx.client, HTTPClient):

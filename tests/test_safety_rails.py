@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from lab.servers import injectable_server, vulnerable_server
 from typer.testing import CliRunner
 
 import mcp_sentinel.checks as checks_package
-from mcp_sentinel.checks.base import CheckContext, ToolCallRefused
+from mcp_sentinel.checks.base import Check, CheckContext, ToolCallRefused
 from mcp_sentinel.cli import app
 from mcp_sentinel.engine import Engine, build_client
 from mcp_sentinel.mcp.server import MCPServer
@@ -247,6 +249,99 @@ def test_a_passive_scan_reports_no_tool_call(run_scan, serve):
     assert "Tool calls" not in render_html(result)
 
 
+# -- dry run ------------------------------------------------------------------
+
+def _watch(server: MCPServer) -> list[str]:
+    """Methods the server is asked for, seen from the server's side."""
+    methods: list[str] = []
+    handle = server.handle_message
+
+    def spy(message, headers):
+        methods.append(message.get("method", ""))
+        return handle(message, headers)
+
+    server.handle_message = spy  # type: ignore[method-assign]
+    return methods
+
+
+_ENUMERATION = {"initialize", "notifications/initialized", "tools/list", "resources/list",
+                "prompts/list"}
+
+
+@pytest.mark.parametrize("authorized", [True, False])
+@pytest.mark.parametrize("oob_url", [None, "https://collab.example"])
+def test_a_dry_run_only_enumerates(serve, authorized, oob_url):
+    server = vulnerable_server.build()
+    methods = _watch(server)
+    target = serve(server, authorized=authorized).model_copy(update={"oob_url": oob_url})
+    result = Engine(instantiate(), dry_run=True).scan(target)
+
+    # Each request once: the auth and Origin probes would list the tools again.
+    assert set(methods) <= _ENUMERATION
+    assert methods.count("tools/list") == methods.count("initialize") == 1
+    assert result.dry_run and not result.errors
+    assert result.findings == []
+    assert result.calls_per_tool().keys() == {"fetch_url", "run_command", "read_file", "echo"}
+    assert {c.status for c in result.tool_calls} <= {CallStatus.PLANNED, CallStatus.REFUSED}
+    # Not even attempted: the client's stand-in is only the second line of defence.
+    assert all(c.error is None and c.exchange_id is None for c in result.tool_calls)
+    assert all(cr.skipped_reason.startswith("dry run") for cr in result.check_results)
+
+
+@pytest.mark.parametrize("oob_url", [None, "https://collab.example"])
+def test_the_plan_is_what_a_scan_sends(serve, monkeypatch, oob_url):
+    """Same tools, order and arguments, but for the canary port chosen at run time."""
+    monkeypatch.setattr("mcp_sentinel.engine.uuid.uuid4", lambda: SimpleNamespace(hex="ab12" * 8))
+    server = vulnerable_server.build()
+    target = serve(server, allow_tools=["fetch_url", "echo"]).model_copy(
+        update={"oob_url": oob_url})
+
+    def trace(dry_run: bool) -> list[tuple]:
+        result = Engine(instantiate(), dry_run=dry_run).scan(target)
+        return [(c.check_id, c.tool, c.refusal,
+                 re.sub(r"127\.0\.0\.1:(\d+|<port>)", "canary", json.dumps(c.arguments)))
+                for c in result.tool_calls]
+
+    plan = trace(dry_run=True)
+    assert plan == trace(dry_run=False)
+    assert len([entry for entry in plan if entry[2] is None]) == 9
+
+
+def test_a_dry_run_opens_no_listener(serve, monkeypatch):
+    def fail(_self):
+        raise AssertionError("listener started")
+
+    monkeypatch.setattr("mcp_sentinel.checks.ssrf.CanaryServer.start", fail)
+    result = Engine(instantiate(include=["ssrf"]), dry_run=True).scan(
+        serve(vulnerable_server.build()))
+    assert not result.errors
+    assert result.calls_per_tool() == {"fetch_url": 1}
+
+
+def test_a_check_that_uses_the_client_in_a_dry_run_fails_instead_of_sending(serve):
+    class Careless(Check):
+        id = "test.careless"
+        active = calls_tools = True
+
+        def run(self, ctx):
+            return ctx.client.list_tools()
+
+    server = _server([], "lookup")
+    methods = _watch(server)
+    result = Engine([Careless()], dry_run=True).scan(serve(server))
+    assert methods.count("tools/list") == 1  # the engine's own
+    assert result.errors == [
+        "test.careless: RuntimeError: dry run: a check tried to use the client (list_tools)"]
+
+
+def test_every_active_check_says_what_a_dry_run_should_list():
+    for check in instantiate():
+        if check.active:
+            assert check.calls_tools != bool(check.active_requests), check.id
+        else:
+            assert not check.calls_tools and not check.active_requests, check.id
+
+
 # -- command line -------------------------------------------------------------
 
 def _scan(*args: str):
@@ -292,3 +387,38 @@ def test_flag_is_not_silently_ignored_with_a_config(serve_raw, tmp_path):
     assert result.exit_code == 1
     assert "allow_active_tools" in result.output
     assert calls == []
+
+
+def test_cli_dry_run_lists_the_calls_and_sends_none(serve_raw, tmp_path):
+    calls: list = []
+    url = serve_raw(_server(calls, "lookup", "fetch_page", "delete_file"))
+    report, page = tmp_path / "r.json", tmp_path / "r.html"
+    result = CliRunner().invoke(
+        app, ["scan", "--url", url, "--dry-run", "--allow-active-tool", "lookup",
+              "--json", str(report), "--html", str(page)], env={"COLUMNS": "200"})
+
+    assert result.exit_code == 0
+    assert calls == []
+    assert "no tool was called" in result.stdout
+    assert "Tool calls a scan would send (5)" in result.stdout
+    assert "etc/passwd" in result.stdout  # the payloads themselves are shown
+    assert "Would not be tested (not named with --allow-active-tool): fetch_page" in result.stdout
+    assert "Would not be tested (refused by the safety filter): delete_file" in result.stdout
+    assert "auth.enforcement would send tools/list without credentials" in result.stdout
+    assert "also needs --authorized" in result.stdout
+    assert "Findings for" not in result.stdout
+
+    data = json.loads(report.read_text())
+    assert data["summary"]["dry_run"] is True
+    assert data["summary"]["checks_run"] == []
+    assert {c["status"] for c in data["result"]["tool_calls"]} == {"planned", "refused"}
+    html = page.read_text(encoding="utf-8")
+    assert "Planned tool calls (5)" in html
+    # Nothing was tested: neither a findings section nor a row of zeros.
+    assert "<h2>Findings" not in html and 'class="card"' not in html
+
+
+def test_cli_dry_run_reports_a_connection_failure():
+    result = _scan("--url", "http://127.0.0.1:1/mcp", "--dry-run")
+    assert result.exit_code == 1
+    assert "could not connect" in result.stdout.replace("\n", " ")

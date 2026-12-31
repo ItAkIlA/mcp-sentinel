@@ -73,6 +73,7 @@ _TEMPLATE = """<!DOCTYPE html>
     mcp-sentinel v{{ version }}
   </div>
 
+  {% if not dry_run %}
   <div class="cards">
     {% for sev, n in counts.items() %}
     <div class="card" style="border-top:3px solid {{ colors[sev] }}">
@@ -81,8 +82,12 @@ _TEMPLATE = """<!DOCTYPE html>
     </div>
     {% endfor %}
   </div>
+  {% endif %}
 
-  {% if authorized %}
+  {% if dry_run %}
+    <p class="muted"><strong>Dry run.</strong> The server was only asked what it offers: no check
+    was run and no tool was called. The calls below are what a scan would send.</p>
+  {% elif authorized %}
     <p class="muted">Active checks enabled (target attested as authorized).</p>
   {% else %}
     <p class="muted">Passive checks only &mdash; target was not marked authorized, so active
@@ -97,17 +102,17 @@ _TEMPLATE = """<!DOCTYPE html>
   {% endif %}
 
   {% if calls or not_called %}
-  <h2>Tool calls ({{ calls|length }})</h2>
+  <h2>{{ "Planned tool calls" if dry_run else "Tool calls" }} ({{ calls|length }})</h2>
   {% if not_called %}
   <div class="finding" style="border-left-color:#b45309">
-    <h3>Tools not tested</h3>
+    <h3>{{ "Tools that would not be tested" if dry_run else "Tools not tested" }}</h3>
     {% for tool, why in not_called.items() %}
     <div class="meta"><code>{{ tool }}</code> &mdash; {{ why }}</div>
     {% endfor %}
   </div>
   {% endif %}
   {% if calls %}
-  <details><summary class="muted">Every tool call the active checks sent</summary>
+  <details><summary class="muted">Every tool call the active checks {{ "would send" if dry_run else "sent" }}</summary>
   <table class="calls">
     <tr><th>Tool</th><th>Check</th><th>Arguments</th><th>Exchange</th></tr>
     {% for c in calls %}
@@ -120,8 +125,8 @@ _TEMPLATE = """<!DOCTYPE html>
   {% endif %}
   {% endif %}
 
-  <h2>Findings ({{ findings|length }})</h2>
-  {% if not findings %}
+  {% if not dry_run %}<h2>Findings ({{ findings|length }})</h2>{% endif %}
+  {% if not findings and not dry_run %}
     <p class="muted">No findings.</p>
   {% endif %}
   {% for f in findings %}
@@ -245,6 +250,7 @@ def render_html(result: ScanResult) -> str:
         colors=_SEV_COLOR,
         findings=[_F(f) for f in findings],
         authorized=result.target.authorized,
+        dry_run=result.dry_run,
         errors=result.errors,
         calls=[c for c in result.tool_calls if c.status is not CallStatus.REFUSED],
         not_called=result.tools_not_called(),

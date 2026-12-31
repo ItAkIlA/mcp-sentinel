@@ -48,9 +48,10 @@ from mcp_sentinel.models import Category, Confidence, Finding, Severity
 from mcp_sentinel.registry import register
 
 _URL_PARAM = re.compile(r"(url|uri|link|endpoint|webhook|address|href|src|target|host)", re.I)
+_FETCH_HINT = re.compile(r"(fetch|http|request|download|crawl|scrape|proxy|retrieve|get\s+url)", re.I)
+
 # Seconds a fetching tool gets to call the canary back.
 _CALLBACK_WAIT = 2.0
-_FETCH_HINT = re.compile(r"(fetch|http|request|download|crawl|scrape|proxy|retrieve|get\s+url)", re.I)
 
 
 def _oob_payload_url(oob_url: str, token: str) -> str:
@@ -104,7 +105,8 @@ class CanaryServer:
         threading.Thread(target=self._httpd.serve_forever, daemon=True).start()
 
     def url_for(self, token: str) -> str:
-        return f"http://{self.host}:{self.port}/{token}"
+        # No port is bound in a dry run, where the listener is never started.
+        return f"http://{self.host}:{self.port or '<port>'}/{token}"
 
     def was_hit(self, token: str) -> bool:
         return any(token in h for h in self.hits)
@@ -132,6 +134,7 @@ class SSRFCheck(Check):
     category = Category.SSRF
     description = "Confirm server-side request forgery on URL tools via a loopback OOB canary."
     active = True
+    calls_tools = True
 
     def run(self, ctx: CheckContext) -> list[Finding]:
         candidates = [
@@ -149,7 +152,8 @@ class SSRFCheck(Check):
             return self._run_external_oob(ctx, candidates)
 
         canary = CanaryServer()
-        canary.start()
+        if not ctx.dry_run:
+            canary.start()
         findings: list[Finding] = []
         try:
             for tool, param in candidates:
@@ -157,6 +161,8 @@ class SSRFCheck(Check):
                 payload_url = canary.url_for(token)
                 with contextlib.suppress(Exception):
                     ctx.call_tool(self, tool, {param: payload_url})
+                if ctx.dry_run:
+                    continue
                 # Give async fetchers a moment to call back.
                 deadline = time.time() + _CALLBACK_WAIT
                 while time.time() < deadline and not canary.was_hit(token):
@@ -210,6 +216,8 @@ class SSRFCheck(Check):
             payload_url = _oob_payload_url(oob_url, token)
             with contextlib.suppress(Exception):
                 ctx.call_tool(self, tool, {param: payload_url})
+            if ctx.dry_run:
+                continue
             findings.append(
                 self.finding(
                     ctx,

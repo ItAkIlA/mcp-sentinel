@@ -59,6 +59,7 @@ class ToolInjectionCheck(Check):
     category = Category.INJECTION
     description = "Inject safe payloads into tool params to confirm command injection, path traversal, and SSTI."
     active = True
+    calls_tools = True
 
     def _call(self, ctx: CheckContext, tool: Tool, param: str,
               value: str) -> tuple[str, Exchange | None]:

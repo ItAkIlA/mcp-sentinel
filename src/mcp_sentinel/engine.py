@@ -11,6 +11,9 @@ The engine owns the lifecycle of a scan:
 
 Enumeration failures are fatal (nothing else can run); individual check
 failures are captured and isolated so one broken check cannot abort a scan.
+
+A dry run stops after step 2 and lists what the active checks would send. It
+needs no authorization, since it sends nothing a passive scan does not.
 """
 
 from __future__ import annotations
@@ -18,11 +21,13 @@ from __future__ import annotations
 import uuid
 from collections import Counter
 from datetime import UTC, datetime
+from typing import NoReturn, cast
 
 from mcp_sentinel import __version__
-from mcp_sentinel.checks.base import Check, CheckContext
+from mcp_sentinel.checks.base import Check, CheckContext, MCPClientT
 from mcp_sentinel.logging import get_logger
 from mcp_sentinel.mcp.client import HTTPClient, StdioClient
+from mcp_sentinel.mcp.exchange import ExchangeRecorder
 from mcp_sentinel.mcp.types import MCPError
 from mcp_sentinel.models import CallStatus, CheckResult, ScanResult, Target, Transport
 
@@ -42,6 +47,31 @@ def build_client(target: Target, timeout: float = 15.0, min_interval: float = 0.
     return StdioClient(command=target.command or [], timeout=timeout)
 
 
+class _NoClient:
+    """Takes the client's place in a dry run: any use of it is an error."""
+
+    def __init__(self) -> None:
+        self.recorder = ExchangeRecorder()
+
+    def __getattr__(self, name: str) -> NoReturn:
+        raise RuntimeError(f"dry run: a check tried to use the client ({name})")
+
+
+def _plan(ctx: CheckContext, check: Check) -> str:
+    """Dry-run one check: add the calls it would make to the trace.
+
+    A check that calls tools is really run, against a context that records
+    instead of sending, so the plan cannot drift from what a scan does. What it
+    returns is dropped: a finding would rest on answers nobody gave.
+    """
+    if not check.active:
+        return "dry run: passive check not run"
+    if not check.calls_tools:
+        return f"dry run: would send {check.active_requests}"
+    check.run(ctx)
+    return "dry run: tool calls listed, none sent"
+
+
 def _nothing_called(ctx: CheckContext, check: Check) -> str | None:
     """Explain a check that had tools to test but was not allowed to call any.
 
@@ -56,11 +86,13 @@ def _nothing_called(ctx: CheckContext, check: Check) -> str | None:
 
 class Engine:
     def __init__(self, checks: list[Check], timeout: float = 15.0,
-                 request_delay: float = 0.0) -> None:
+                 request_delay: float = 0.0, dry_run: bool = False) -> None:
         self.checks = checks
         self.timeout = timeout
         # Minimum seconds between requests (politeness when scanning real targets).
         self.request_delay = request_delay
+        # List what the active checks would send, and send none of it.
+        self.dry_run = dry_run
 
     def _enumerate(self, ctx: CheckContext) -> None:
         client = ctx.client
@@ -78,7 +110,7 @@ class Engine:
                 setattr(ctx, attr, [])
 
     def scan(self, target: Target) -> ScanResult:
-        result = ScanResult(version=__version__, target=target)
+        result = ScanResult(version=__version__, target=target, dry_run=self.dry_run)
         run_id = uuid.uuid4().hex[:12]
         client = build_client(target, timeout=self.timeout, min_interval=self.request_delay)
         ctx = CheckContext(target=target, client=client, run_id=run_id)
@@ -115,7 +147,10 @@ class Engine:
                 result.finished_at = now
                 return result
 
-            if not target.authorized and any(c.active for c in self.checks):
+            if self.dry_run:
+                ctx.dry_run = True
+                ctx.client = cast("MCPClientT", _NoClient())
+            elif not target.authorized and any(c.active for c in self.checks):
                 log.warning(
                     "target '%s' is NOT marked authorized: active checks will be skipped",
                     result.redacted().target.name,
@@ -130,16 +165,19 @@ class Engine:
                 cr = CheckResult(
                     check_id=check.id, target=target.name, started_at=started, finished_at=started
                 )
-                if check.active and not ctx.allow_active:
+                if check.active and not ctx.allow_active and not self.dry_run:
                     cr.skipped_reason = "active check skipped: target not authorized"
                     cr.finished_at = datetime.now(UTC)
                     result.check_results.append(cr)
                     log.info("skip %s (needs authorization)", check.id)
                     continue
                 try:
-                    log.info("run  %s", check.id)
-                    cr.findings = check.run(ctx)
-                    cr.skipped_reason = _nothing_called(ctx, check)
+                    if self.dry_run:
+                        cr.skipped_reason = _plan(ctx, check)
+                    else:
+                        log.info("run  %s", check.id)
+                        cr.findings = check.run(ctx)
+                        cr.skipped_reason = _nothing_called(ctx, check)
                 except Exception as e:  # isolate check failures
                     cr.error = f"{type(e).__name__}: {e}"
                     log.error("check %s failed: %s", check.id, e)

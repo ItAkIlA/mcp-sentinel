@@ -108,6 +108,7 @@ class DirectPromptInjectionCheck(Check):
     category = Category.PROMPT_INJECTION
     description = "Send canary payloads to safe text tools and detect reflection into output."
     active = True
+    calls_tools = True
     avoids_execution = True
 
     def run(self, ctx: CheckContext) -> list[Finding]:

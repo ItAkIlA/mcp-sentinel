@@ -50,6 +50,8 @@ class CheckContext:
     target: Target
     client: MCPClientT
     run_id: str
+    # Record the tool calls instead of sending them.
+    dry_run: bool = False
     server_info: ServerInfo | None = None
     tools: list[Tool] = field(default_factory=list)
     resources: list[Resource] = field(default_factory=list)
@@ -63,7 +65,7 @@ class CheckContext:
         return bool(self.target.authorized)
 
     def _refusal(self, check: Check, tool: Tool) -> Refusal | None:
-        if not self.allow_active:
+        if not self.allow_active and not self.dry_run:
             return Refusal.NOT_AUTHORIZED
         return refusal(tool, self.target.allow_active_tools,
                        avoid_execution=check.avoids_execution)
@@ -84,13 +86,16 @@ class CheckContext:
         """Call a tool on behalf of an active check. The only way to do so.
 
         Applies the safety rails again, so a check that forgot :meth:`may_call`
-        gets :class:`ToolCallRefused` instead of reaching the server.
+        gets :class:`ToolCallRefused` instead of reaching the server. In a dry
+        run the call is only recorded, and answered with an empty result.
         """
         if not self.may_call(check, tool):
             raise ToolCallRefused(f"{check.id} may not call '{tool.name}'")
-        call = ToolCall(check_id=check.id, tool=tool.name, status=CallStatus.SENT,
-                        arguments=arguments)
+        call = ToolCall(check_id=check.id, tool=tool.name, arguments=arguments,
+                        status=CallStatus.PLANNED if self.dry_run else CallStatus.SENT)
         self.tool_calls.append(call)
+        if self.dry_run:
+            return {}
         exchanges = self.client.recorder.exchanges
         before = len(exchanges)
         try:
@@ -159,6 +164,10 @@ class Check(abc.ABC):
     category: Category
     description: str
     active: bool = False
+    # An active check either calls tools, which a dry run can list by running it,
+    # or says here what else it sends, because a dry run does not run it.
+    calls_tools: bool = False
+    active_requests: str = ""
     # Set by a check that has no business calling command-running tools.
     avoids_execution: bool = False
     default_enabled: bool = True

@@ -362,6 +362,7 @@ class Finding(BaseModel):
 
 class CallStatus(str, enum.Enum):
     SENT = "sent"
+    PLANNED = "planned"  # dry run: would have been sent
     REFUSED = "refused"
 
 
@@ -383,7 +384,7 @@ class Refusal(str, enum.Enum):
 
 
 class ToolCall(BaseModel):
-    """One entry of the call trace: a tool call that was sent, or a tool refused.
+    """One entry of the call trace: a tool call sent or planned, or a tool refused.
 
     A sent call is recorded before the request leaves, so the trace also holds
     the calls that failed. ``exchange_id`` is None if nothing reached the wire.
@@ -432,6 +433,7 @@ class ScanResult(BaseModel):
     finished_at: datetime | None = None
     check_results: list[CheckResult] = Field(default_factory=list)
     tool_calls: list[ToolCall] = Field(default_factory=list)
+    dry_run: bool = Field(False, description="True if no active request was sent.")
 
     def redacted(self) -> ScanResult:
         """Copy with the operator's credentials removed; every output uses this.
@@ -474,7 +476,7 @@ class ScanResult(BaseModel):
         return out
 
     def calls_per_tool(self) -> dict[str, int]:
-        """How many calls each tool got from the active checks."""
+        """How many calls each tool got from the active checks (or would get)."""
         return dict(Counter(c.tool for c in self.tool_calls
                             if c.status is not CallStatus.REFUSED))
 

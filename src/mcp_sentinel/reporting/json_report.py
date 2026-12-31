@@ -10,7 +10,8 @@ exchange(s) it came from.
 
 Schema 1.2 adds the call trace: ``result.tool_calls`` lists every tool call the
 active checks sent and every tool they were refused, and ``summary.tool_calls``
-sums it up. ``target.allow_active_tools`` is what the operator allowed.
+sums it up. ``target.allow_active_tools`` is what the operator allowed. In a dry
+run (``dry_run``), the calls are planned ones and there are no findings.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ def build_report_dict(result: ScanResult) -> dict:
                 for cr in result.check_results
                 if cr.skipped_reason
             },
+            "dry_run": result.dry_run,
             "tool_calls": {
                 "per_tool": result.calls_per_tool(),
                 "not_called": result.tools_not_called(),
