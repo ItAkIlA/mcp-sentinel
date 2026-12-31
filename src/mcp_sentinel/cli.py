@@ -8,13 +8,14 @@ from typing import Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 import mcp_sentinel.checks  # noqa: F401 - registers built-in checks
 from mcp_sentinel import __version__
 from mcp_sentinel.config import ConfigError, load_targets
 from mcp_sentinel.engine import Engine
-from mcp_sentinel.logging import configure_logging
+from mcp_sentinel.logging import configure_logging, printable
 from mcp_sentinel.models import OAuthConfig, ScanResult, Severity, Target, Transport
 from mcp_sentinel.registry import all_checks, instantiate
 from mcp_sentinel.reporting import write_html_report, write_json_report
@@ -40,6 +41,11 @@ EXIT_FINDINGS = 2
 EXIT_ERROR = 1
 
 
+def _plain(text: object) -> str:
+    """Text from the target or a config file, printed as is: no Rich markup, no controls."""
+    return escape(printable(text))
+
+
 def _version_callback(value: bool) -> None:
     if value:
         console.print(f"mcp-sentinel {__version__}")
@@ -59,7 +65,7 @@ def main(
 def _print_summary(result: ScanResult) -> None:
     result = result.redacted()
     counts = result.severity_counts()
-    table = Table(title=f"Findings for {result.target.name}", show_lines=False)
+    table = Table(title=f"Findings for {_plain(result.target.name)}", show_lines=False)
     table.add_column("Severity")
     table.add_column("Count", justify="right")
     for sev in ["critical", "high", "medium", "low", "info"]:
@@ -70,12 +76,12 @@ def _print_summary(result: ScanResult) -> None:
         [Severity.CRITICAL, Severity.HIGH, Severity.MEDIUM, Severity.LOW, Severity.INFO])}
     for f in sorted(result.findings, key=lambda x: order[x.severity]):
         style = _SEV_STYLE[f.severity.value]
-        loc = f" [dim]({f.location})[/]" if f.location else ""
-        console.print(f"[{style}]{f.severity.value.upper():8}[/] {f.title}{loc}")
+        loc = f" [dim]({_plain(f.location)})[/]" if f.location else ""
+        console.print(f"[{style}]{f.severity.value.upper():8}[/] {_plain(f.title)}{loc}")
     if result.errors:
         console.print("\n[yellow]Scan notes:[/]")
         for e in result.errors:
-            console.print(f"  - {e}")
+            console.print(f"  - {_plain(e)}")
 
 
 def _build_target(
@@ -139,16 +145,16 @@ def discover(
     engine = Engine(checks=instantiate(include=["discovery.enumerate"]))
     result = engine.scan(target).redacted()
     if result.errors:
-        console.print(f"[red]{result.errors[0]}[/]")
+        console.print(f"[red]{_plain(result.errors[0])}[/]")
         raise typer.Exit(EXIT_ERROR)
     for cr in result.check_results:
         for f in cr.findings:
-            console.print(f"[bold]{f.title}[/]")
+            console.print(f"[bold]{_plain(f.title)}[/]")
             ev = f.evidence
             if "tools" in ev:
-                console.print(f"  tools:     {', '.join(ev['tools']) or '(none)'}")
-                console.print(f"  resources: {', '.join(ev['resources']) or '(none)'}")
-                console.print(f"  prompts:   {', '.join(ev['prompts']) or '(none)'}")
+                console.print(f"  tools:     {_plain(', '.join(ev['tools'])) or '(none)'}")
+                console.print(f"  resources: {_plain(', '.join(ev['resources'])) or '(none)'}")
+                console.print(f"  prompts:   {_plain(', '.join(ev['prompts'])) or '(none)'}")
 
 
 @app.command()
@@ -194,7 +200,7 @@ def scan(
         try:
             targets = load_targets(config)
         except ConfigError as e:
-            console.print(f"[red]Config error:[/] {e}")
+            console.print(f"[red]Config error:[/] {escape(str(e))}")
             raise typer.Exit(EXIT_ERROR) from None
     else:
         oauth_cfg: OAuthConfig | None = None

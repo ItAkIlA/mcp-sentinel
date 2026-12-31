@@ -13,6 +13,23 @@ import os
 _CONFIGURED = False
 
 
+def printable(text: object) -> str:
+    """``text`` with every control character shown as an escape sequence.
+
+    Tool names, titles and errors come from the server under test. Printed raw,
+    an escape sequence or a line break in one of them could hide or forge lines
+    of the output.
+    """
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode()
+                   for c in str(text))
+
+
+class _PrintableFormatter(logging.Formatter):
+    def formatMessage(self, record: logging.LogRecord) -> str:  # noqa: N802 - stdlib name
+        record.message = printable(record.message)
+        return super().formatMessage(record)
+
+
 def configure_logging(level: str | int = "INFO") -> None:
     """Configure the root ``mcp_sentinel`` logger exactly once.
 
@@ -41,13 +58,13 @@ def configure_logging(level: str | int = "INFO") -> None:
         handler = RichHandler(
             console=Console(stderr=True), rich_tracebacks=True, show_path=False, markup=False
         )
-        handler.setFormatter(logging.Formatter("%(message)s", datefmt="[%X]"))
+        handler.setFormatter(_PrintableFormatter("%(message)s", datefmt="[%X]"))
     except Exception:  # pragma: no cover - fallback path
         import sys
 
         handler = logging.StreamHandler(sys.stderr)
         handler.setFormatter(
-            logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+            _PrintableFormatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s")
         )
 
     logger.addHandler(handler)
