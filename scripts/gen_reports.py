@@ -34,7 +34,7 @@ from mcp_sentinel.reporting import write_html_report, write_json_report  # noqa:
 OUT = ROOT / "docs" / "reports"
 
 
-def scan(server: MCPServer, name: str) -> ScanResult:
+def scan(server: MCPServer, name: str, allow: list[str]) -> ScanResult:
     """Serve a lab target on loopback, scan it authorized, and tidy up."""
     host, port = server.serve("127.0.0.1", 0)
     try:
@@ -43,6 +43,7 @@ def scan(server: MCPServer, name: str) -> ScanResult:
             transport=Transport.HTTP,
             url=f"http://{host}:{port}/mcp",
             authorized=True,
+            allow_active_tools=allow,
         )
         return Engine(instantiate()).scan(target)
     finally:
@@ -57,7 +58,9 @@ def terminal_demo(result: ScanResult) -> str:
     original = cli.console
     cli.console = rec
     try:
-        rec.print(f"$ mcp-sentinel scan --url {result.target.url} --authorized")
+        rec.print(f"$ mcp-sentinel scan --url {result.target.url} --authorized \\")
+        rec.print("    " + " ".join(
+            f"--allow-active-tool {tool}" for tool in result.target.allow_active_tools))
         rec.print()
         cli._print_summary(result)
     finally:
@@ -73,10 +76,11 @@ def _report(result: ScanResult, stem: str) -> None:
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
 
-    vuln = scan(vulnerable_server.build(), "vulnerable-mcp")
+    vuln = scan(vulnerable_server.build(), "vulnerable-mcp",
+                ["fetch_url", "run_command", "read_file", "echo"])
     _report(vuln, "sample-report")
 
-    inj = scan(injectable_server.build(), "injectable-mcp")
+    inj = scan(injectable_server.build(), "injectable-mcp", ["ping", "read_doc", "render"])
     _report(inj, "sample-injection-report")
 
     (OUT / "terminal-demo.txt").write_text(terminal_demo(vuln), encoding="utf-8")

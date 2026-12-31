@@ -6,6 +6,7 @@ The engine owns the lifecycle of a scan:
 2. Enumerate tools / resources / prompts once (read-only) into a shared
    :class:`CheckContext`.
 3. Run each selected check, gating active checks behind target authorization.
+   Tool calls are gated once more, tool by tool, in ``CheckContext.call_tool``.
 4. Collect per-check timing, errors, and findings into a :class:`ScanResult`.
 
 Enumeration failures are fatal (nothing else can run); individual check
@@ -22,7 +23,7 @@ from mcp_sentinel.checks.base import Check, CheckContext
 from mcp_sentinel.logging import get_logger
 from mcp_sentinel.mcp.client import HTTPClient, StdioClient
 from mcp_sentinel.mcp.types import MCPError
-from mcp_sentinel.models import CheckResult, ScanResult, Target, Transport
+from mcp_sentinel.models import CallStatus, CheckResult, Refusal, ScanResult, Target, Transport
 
 log = get_logger("engine")
 
@@ -38,6 +39,23 @@ def build_client(target: Target, timeout: float = 15.0, min_interval: float = 0.
             min_interval=min_interval,
         )
     return StdioClient(command=target.command or [], timeout=timeout)
+
+
+def _nothing_called(ctx: CheckContext, check: Check) -> str | None:
+    """Explain a check that had tools to test but was not allowed to call any.
+
+    Without this the report would show the check as run and clean.
+    """
+    trace = [c for c in ctx.tool_calls if c.check_id == check.id]
+    if not trace or any(c.status is not CallStatus.REFUSED for c in trace):
+        return None
+    waiting = sum(c.refusal is Refusal.NOT_ALLOWED for c in trace)
+    parts = []
+    if waiting:
+        parts.append(f"{waiting} not named with --allow-active-tool")
+    if waiting < len(trace):
+        parts.append(f"{len(trace) - waiting} refused by the safety filter")
+    return f"no tool called: {', '.join(parts)}"
 
 
 class Engine:
@@ -106,6 +124,10 @@ class Engine:
                     "target '%s' is NOT marked authorized: active checks will be skipped",
                     result.redacted().target.name,
                 )
+            unknown = sorted(set(target.allow_active_tools) - {t.name for t in ctx.tools})
+            if unknown:
+                log.warning("allowed but not offered by the server (names must match exactly): %s",
+                            ", ".join(unknown))
 
             for check in self.checks:
                 started = datetime.now(UTC)
@@ -121,6 +143,7 @@ class Engine:
                 try:
                     log.info("run  %s", check.id)
                     cr.findings = check.run(ctx)
+                    cr.skipped_reason = _nothing_called(ctx, check)
                 except Exception as e:  # isolate check failures
                     cr.error = f"{type(e).__name__}: {e}"
                     log.error("check %s failed: %s", check.id, e)
@@ -129,5 +152,6 @@ class Engine:
         finally:
             client.close()
 
+        result.tool_calls = ctx.tool_calls
         result.finished_at = datetime.now(UTC)
         return result

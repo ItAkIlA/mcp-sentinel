@@ -14,7 +14,14 @@ import urllib.parse
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -164,6 +171,13 @@ class Target(BaseModel):
     authorized: bool = Field(
         False,
         description="Operator attestation that active testing of this target is authorized.",
+    )
+    allow_active_tools: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Exact names of the tools active checks may call. Empty means none: "
+            "``authorized`` alone never lets a tool be called."
+        ),
     )
     notes: str | None = None
 
@@ -345,6 +359,44 @@ class Finding(BaseModel):
         return _redact_secrets_deep(v, limit=4000)
 
 
+class CallStatus(str, enum.Enum):
+    SENT = "sent"
+    REFUSED = "refused"
+
+
+class Refusal(str, enum.Enum):
+    """Why a tool was not called."""
+
+    NOT_AUTHORIZED = "not-authorized"
+    SIDE_EFFECT = "side-effect"
+    RUNS_COMMANDS = "runs-commands"
+    NOT_ALLOWED = "not-allowed"
+
+
+class ToolCall(BaseModel):
+    """One entry of the call trace: a tool call that was sent, or a tool refused.
+
+    A sent call is recorded before the request leaves, so the trace also holds
+    the calls that failed. ``exchange_id`` is None if nothing reached the wire.
+    """
+
+    model_config = ConfigDict(validate_assignment=True)
+
+    check_id: str
+    tool: str
+    status: CallStatus
+    at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    refusal: Refusal | None = None
+    exchange_id: str | None = None
+    error: str | None = None
+
+    @field_validator("arguments", "error")
+    @classmethod
+    def _sanitize(cls, v: Any) -> Any:
+        return _redact_secrets_deep(v, limit=4000)
+
+
 class CheckResult(BaseModel):
     """Outcome of running a single check against a single target."""
 
@@ -370,6 +422,7 @@ class ScanResult(BaseModel):
     started_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     finished_at: datetime | None = None
     check_results: list[CheckResult] = Field(default_factory=list)
+    tool_calls: list[ToolCall] = Field(default_factory=list)
 
     def redacted(self) -> ScanResult:
         """Copy with the operator's credentials removed; every output uses this.
@@ -401,6 +454,7 @@ class ScanResult(BaseModel):
                 ])
                 for cr in self.check_results
             ],
+            tool_calls=[clean(c, "tool", "arguments", "error") for c in self.tool_calls],
         )
 
     @property

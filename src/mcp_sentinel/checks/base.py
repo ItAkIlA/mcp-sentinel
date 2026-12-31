@@ -6,8 +6,18 @@ import abc
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Union
 
+from mcp_sentinel.checks.safety import refusal
 from mcp_sentinel.mcp.types import Prompt, Resource, ServerInfo, Tool
-from mcp_sentinel.models import Category, Evidence, Finding, Target, build_evidence
+from mcp_sentinel.models import (
+    CallStatus,
+    Category,
+    Evidence,
+    Finding,
+    Refusal,
+    Target,
+    ToolCall,
+    build_evidence,
+)
 
 if TYPE_CHECKING:
     from mcp_sentinel.mcp.client import HTTPClient, StdioClient
@@ -22,6 +32,10 @@ _SOURCE_METHOD = {
     "prompt": "prompts/list",
     "server instructions": "initialize",
 }
+
+
+class ToolCallRefused(RuntimeError):
+    """A check tried to call a tool the safety rails do not let it call."""
 
 
 @dataclass
@@ -40,12 +54,53 @@ class CheckContext:
     tools: list[Tool] = field(default_factory=list)
     resources: list[Resource] = field(default_factory=list)
     prompts: list[Prompt] = field(default_factory=list)
+    tool_calls: list[ToolCall] = field(default_factory=list)
     _resource_cache: dict[str, str] = field(default_factory=dict)
 
     @property
     def allow_active(self) -> bool:
         """Active (intrusive) checks may run only against authorized targets."""
         return bool(self.target.authorized)
+
+    def _refusal(self, check: Check, tool: Tool) -> Refusal | None:
+        if not self.allow_active:
+            return Refusal.NOT_AUTHORIZED
+        return refusal(tool, self.target.allow_active_tools,
+                       avoid_execution=check.avoids_execution)
+
+    def may_call(self, check: Check, tool: Tool) -> bool:
+        """True if ``check`` may call ``tool``; a refusal goes to the call trace.
+
+        Ask once per tool the check has a use for, so that the trace lists what
+        was left untested and why.
+        """
+        reason = self._refusal(check, tool)
+        if reason is not None:
+            self.tool_calls.append(ToolCall(check_id=check.id, tool=tool.name,
+                                            status=CallStatus.REFUSED, refusal=reason))
+        return reason is None
+
+    def call_tool(self, check: Check, tool: Tool, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Call a tool on behalf of an active check. The only way to do so.
+
+        Applies the safety rails again, so a check that forgot :meth:`may_call`
+        gets :class:`ToolCallRefused` instead of reaching the server.
+        """
+        if not self.may_call(check, tool):
+            raise ToolCallRefused(f"{check.id} may not call '{tool.name}'")
+        call = ToolCall(check_id=check.id, tool=tool.name, status=CallStatus.SENT,
+                        arguments=arguments)
+        self.tool_calls.append(call)
+        exchanges = self.client.recorder.exchanges
+        before = len(exchanges)
+        try:
+            return self.client.call_tool(tool.name, arguments)
+        except Exception as e:
+            call.error = str(e)
+            raise
+        finally:
+            if len(exchanges) > before:
+                call.exchange_id = exchanges[-1].id
 
     def resource_text(self, uri: str) -> str:
         """Read (and cache) the concatenated text contents of a resource.
@@ -95,7 +150,8 @@ class Check(abc.ABC):
     either *passive* (``active = False``: only inspects already-enumerated
     metadata and read-only data) or *active* (``active = True``: sends crafted
     inputs / extra requests, and therefore runs only against authorized
-    targets).
+    targets). An active check calls tools through
+    :meth:`CheckContext.call_tool` only, never through the client.
     """
 
     id: str
@@ -103,6 +159,8 @@ class Check(abc.ABC):
     category: Category
     description: str
     active: bool = False
+    # Set by a check that has no business calling command-running tools.
+    avoids_execution: bool = False
     default_enabled: bool = True
 
     def helps_detect(self) -> str:

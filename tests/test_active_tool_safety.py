@@ -1,10 +1,14 @@
-"""Active checks must never invoke tools that look side-effecting."""
+"""Active checks must never invoke tools that look side-effecting.
+
+The ``serve`` fixture allows every tool of the server, so these tests also show
+that allowing a tool by name does not override the filter.
+"""
 
 from __future__ import annotations
 
 import pytest
 
-from mcp_sentinel.checks.prompt_injection import is_probably_safe_tool
+from mcp_sentinel.checks.safety import refusal
 from mcp_sentinel.mcp.server import MCPServer
 from mcp_sentinel.mcp.types import Tool
 
@@ -25,6 +29,11 @@ _DESTRUCTIVE_TOOLS = [
     ("cleanup", "Permanently removes old records."),
     ("notify", "Sending a message to a channel."),
 ]
+
+
+def is_probably_safe_tool(tool: Tool) -> bool:
+    """What ``prompt_injection.direct`` may call once the operator allowed it."""
+    return refusal(tool, {tool.name}, avoid_execution=True) is None
 
 
 def _recording_server(tools: list[tuple[str, str]], calls: list[str]) -> MCPServer:

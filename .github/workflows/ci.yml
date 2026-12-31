@@ -55,11 +55,14 @@ jobs:
         run: |
           set +e
           mcp-sentinel scan --url http://127.0.0.1:9100/mcp --authorized \
+            --allow-active-tool fetch_url --allow-active-tool echo \
             --fail-on high --json report.json --html report.html
           code=$?
           echo "scan exit code: $code"
           # The vulnerable lab must trip the gate (exit 2).
           test "$code" -eq 2
+          # And the allowed tool must really have been tested.
+          grep -q "SSRF confirmed on tool 'fetch_url'" report.json
 
       - name: Upload reports
         if: always()

@@ -86,6 +86,7 @@ def _build_target(
     authorized: bool,
     oauth: OAuthConfig | None = None,
     oob_url: str | None = None,
+    allow_active_tools: list[str] | None = None,
 ) -> Target:
     if url and stdio:
         console.print("[red]Provide either --url or --stdio, not both.[/]")
@@ -94,6 +95,7 @@ def _build_target(
         return Target(
             name=name or url, transport=Transport.HTTP, url=url,
             auth_token=token, oauth=oauth, oob_url=oob_url, authorized=authorized,
+            allow_active_tools=allow_active_tools or [],
         )
     if stdio:
         import shlex
@@ -101,6 +103,7 @@ def _build_target(
         return Target(
             name=name or stdio, transport=Transport.STDIO,
             command=shlex.split(stdio), authorized=authorized,
+            allow_active_tools=allow_active_tools or [],
         )
     console.print("[red]A target is required: use --url, --stdio, or --config.[/]")
     raise typer.Exit(EXIT_ERROR)
@@ -166,6 +169,10 @@ def scan(
         False, "--authorized",
         help="Attest that active testing of the target is authorized (enables active checks).",
     ),
+    allow_active_tool: Optional[list[str]] = typer.Option(
+        None, "--allow-active-tool", metavar="NAME",
+        help="Exact name of a tool active checks may call; repeat for each tool. "
+             "Without it, no tool is called."),
     passive: bool = typer.Option(False, "--passive", help="Run passive checks only."),
     delay: float = typer.Option(
         0.0, "--delay",
@@ -179,6 +186,11 @@ def scan(
 ) -> None:
     """Run a security assessment against one or more MCP targets."""
     if config:
+        if allow_active_tool:
+            # Which of the targets would it apply to? Ask rather than ignore it.
+            console.print("[red]With --config, list the tools under 'allow_active_tools' in "
+                          "each target instead of using --allow-active-tool.[/]")
+            raise typer.Exit(EXIT_ERROR)
         try:
             targets = load_targets(config)
         except ConfigError as e:
@@ -198,7 +210,8 @@ def scan(
                 client_secret=oauth_client_secret, scope=oauth_scope,
             )
         targets = [_build_target(url, stdio, name, token, authorized,
-                                 oauth=oauth_cfg, oob_url=oob_url)]
+                                 oauth=oauth_cfg, oob_url=oob_url,
+                                 allow_active_tools=allow_active_tool)]
 
     inc = include.split(",") if include else None
     exc = exclude.split(",") if exclude else None

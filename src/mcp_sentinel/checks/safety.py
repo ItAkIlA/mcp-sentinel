@@ -1,8 +1,12 @@
 """Decide which tools active checks may invoke.
 
-Single source of truth for the "never call a side-effecting tool" invariant
-(see docs/threat-model.md). Every active check that calls tools must go
-through these helpers rather than carry its own pattern.
+Single source of truth for the safety invariants on tool calls (see
+docs/threat-model.md), applied by ``CheckContext`` to every call an active
+check makes. A tool is called only if both hold:
+
+1. the operator named it (``--allow-active-tool``). The default is no tool.
+2. its metadata does not suggest a side effect. Naming a tool never overrides
+   this filter, which the rest of this module implements.
 
 Names are split into words first (``delete_file``, ``deleteFile`` and
 ``delete-file`` all contain ``delete``). A plain ``\\b`` regex is not enough:
@@ -22,9 +26,11 @@ name, description and annotations all hide what it does.
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 
 from mcp_sentinel.logging import get_logger
 from mcp_sentinel.mcp.types import Tool
+from mcp_sentinel.models import Refusal
 
 log = get_logger("checks.safety")
 
@@ -117,3 +123,18 @@ def has_side_effects(tool: Tool) -> bool:
 def executes_code(tool: Tool) -> bool:
     """True if the metadata suggests the tool runs commands or code."""
     return _mentions(tool, _EXECUTION)
+
+
+def refusal(tool: Tool, allowed: Collection[str], *, avoid_execution: bool = False) -> Refusal | None:
+    """Why active checks must not call ``tool``, or None if they may.
+
+    The filter is consulted first, so an operator is never told to allow a tool
+    that would still be refused afterwards.
+    """
+    if has_side_effects(tool):
+        return Refusal.SIDE_EFFECT
+    if avoid_execution and executes_code(tool):
+        return Refusal.RUNS_COMMANDS
+    if tool.name not in allowed:
+        return Refusal.NOT_ALLOWED
+    return None
