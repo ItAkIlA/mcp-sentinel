@@ -14,9 +14,9 @@ from mere reflection by a strict discriminator (the computed/substituted
 marker must appear WITHOUT the literal payload expression), which keeps the
 check from false-positiving on tools that simply echo their input.
 
-Active and gated on authorization. The check skips tools whose metadata suggests
-a side effect (delete/write/send/pay/...) even though the payloads
-themselves are benign.
+Active and gated on authorization. The check only calls tools the operator
+allowed, and skips those whose metadata suggests a side effect (delete/write/
+send/pay/...) even though the payloads themselves are benign.
 
 Cannot detect: injection that produces no observable output (fully blind), or
 sinks using a syntax not covered by the payload set.
@@ -28,12 +28,12 @@ import re
 from typing import TYPE_CHECKING
 
 from mcp_sentinel.checks.base import Check, CheckContext
-from mcp_sentinel.checks.safety import has_side_effects
 from mcp_sentinel.models import Category, Confidence, Finding, Severity
 from mcp_sentinel.registry import register
 
 if TYPE_CHECKING:
     from mcp_sentinel.mcp.exchange import Exchange
+    from mcp_sentinel.mcp.types import Tool
 
 _TITLES = {
     "command-injection": "Command injection",
@@ -59,11 +59,12 @@ class ToolInjectionCheck(Check):
     category = Category.INJECTION
     description = "Inject safe payloads into tool params to confirm command injection, path traversal, and SSTI."
     active = True
+    calls_tools = True
 
-    def _call(self, ctx: CheckContext, tool_name: str, param: str,
+    def _call(self, ctx: CheckContext, tool: Tool, param: str,
               value: str) -> tuple[str, Exchange | None]:
         try:
-            result = ctx.client.call_tool(tool_name, {param: value})
+            result = ctx.call_tool(self, tool, {param: value})
             return _tool_text(result), ctx.client.recorder.last
         except Exception:  # noqa: BLE001 - tool errors are expected
             return "", ctx.client.recorder.last
@@ -77,18 +78,20 @@ class ToolInjectionCheck(Check):
         marker = f"MCPSENTINEL{ctx.run_id[:6]}"
 
         for tool in ctx.tools:
-            if has_side_effects(tool):
+            params = tool.text_parameters[:3]
+            if not params or not ctx.may_call(self, tool):
                 continue
-            for param in tool.text_parameters[:3]:
-                findings += self._probe_param(ctx, tool.name, param, a, b, product, marker)
+            for param in params:
+                findings += self._probe_param(ctx, tool, param, a, b, product, marker)
         return findings
 
-    def _probe_param(self, ctx, tool_name, param, a, b, product, marker) -> list[Finding]:
+    def _probe_param(self, ctx, tool, param, a, b, product, marker) -> list[Finding]:
         out: list[Finding] = []
+        tool_name = tool.name
 
         # --- command injection (echo substitution) ---
         cmdi_payload = f"x$(echo {marker})x"
-        res, ex = self._call(ctx, tool_name, param, cmdi_payload)
+        res, ex = self._call(ctx, tool, param, cmdi_payload)
         if f"x{marker}x" in res and f"echo {marker}" not in res:
             out.append(self._finding(
                 ctx, tool_name, param, Severity.CRITICAL, "command-injection", "CWE-78",
@@ -98,7 +101,7 @@ class ToolInjectionCheck(Check):
 
         # --- path traversal ---
         trav_payload = "../" * 10 + "etc/passwd"
-        res, ex = self._call(ctx, tool_name, param, trav_payload)
+        res, ex = self._call(ctx, tool, param, trav_payload)
         if _PASSWD.search(res):
             out.append(self._finding(
                 ctx, tool_name, param, Severity.HIGH, "path-traversal", "CWE-22",
@@ -108,7 +111,7 @@ class ToolInjectionCheck(Check):
 
         # --- SSTI ---
         ssti_payload = f"{marker}{{{{{a}*{b}}}}}"
-        res, ex = self._call(ctx, tool_name, param, ssti_payload)
+        res, ex = self._call(ctx, tool, param, ssti_payload)
         if product in res and f"{a}*{b}" not in res and "{{" not in res:
             out.append(self._finding(
                 ctx, tool_name, param, Severity.HIGH, "ssti", "CWE-1336",

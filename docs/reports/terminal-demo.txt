@@ -1,4 +1,8 @@
-$ mcp-sentinel scan --url http://127.0.0.1:44625/mcp --authorized
+$ mcp-sentinel scan --url http://127.0.0.1:44837/mcp --authorized \
+    --allow-active-tool fetch_url \
+    --allow-active-tool run_command \
+    --allow-active-tool read_file \
+    --allow-active-tool echo
 
     Findings for    
    vulnerable-mcp   
@@ -26,3 +30,5 @@ MEDIUM   PII exposed in resource (file:///secrets/config)
 MEDIUM   Missing Origin validation (DNS-rebinding risk) (127.0.0.1)
 INFO     MCP server enumerated
 INFO     Server exposes instructions block (initialize.instructions)
+
+Tool calls sent: 16 (fetch_url x5, read_file x4, echo x4, run_command x3)

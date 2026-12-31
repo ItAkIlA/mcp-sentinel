@@ -3,14 +3,14 @@
 [![CI](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-338%20passing-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-390%20passing-brightgreen.svg)](tests/)
 [![Coverage](https://img.shields.io/badge/coverage-93%25-brightgreen.svg)](#development)
 
 **An offensive-security testing framework for Model Context Protocol (MCP) servers and AI-agent tool integrations.**
 
 MCP Sentinel connects to an MCP server, enumerates its attack surface, and runs a battery of security checks spanning tool poisoning, prompt injection, excessive permissions, sensitive-data exposure, SSRF, and authentication/authorization. It ships with an isolated lab of intentionally vulnerable and deliberately hardened MCP servers so every check is reproducible end-to-end.
 
-> ⚠️ **Authorized use only.** Active (intrusive) checks run **only** against targets you explicitly mark as authorized. Use this tool against systems you own or have written permission to test. See [SECURITY.md](SECURITY.md).
+> ⚠️ **Authorized use only.** Active (intrusive) checks run **only** against targets you explicitly mark as authorized, and call **only** the tools you name. Use this tool against systems you own or have written permission to test. See [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -51,7 +51,7 @@ MCP lets LLM agents call external tools and read external resources. That turns 
                                           └────────────────┘
 ```
 
-The engine connects once, performs read-only enumeration into a shared context, then runs each selected check. Passive checks always run; active checks are skipped unless the target is attested authorized. See [docs/architecture.md](docs/architecture.md) and the [threat model](docs/threat-model.md).
+The engine connects once, performs read-only enumeration into a shared context, then runs each selected check. Passive checks always run; active checks are skipped unless the target is attested authorized, and even then they call no tool you have not named. See [docs/architecture.md](docs/architecture.md) and the [threat model](docs/threat-model.md).
 
 **Transports.** The client implements MCP **Streamable HTTP** (JSON *and* `text/event-stream`/SSE responses, `Mcp-Session-Id` capture + echo, `MCP-Protocol-Version` header) and **stdio**. Interoperability is validated against the **official MCP Python SDK** over both transports (`tests/test_sdk_interop.py`, run via `pip install -e ".[dev,interop]"`).
 
@@ -82,9 +82,12 @@ pip install -e ".[dev]"
 # 2. Start an intentionally vulnerable lab server (loopback only)
 mcp-sentinel lab vulnerable --port 9100     # also: poisoned | secure
 
-# 3. In another shell: enumerate, then scan (authorized because it's your lab)
-mcp-sentinel discover --url http://127.0.0.1:9100/mcp
+# 3. In another shell: see which tools a scan could call, without calling any
+mcp-sentinel scan --url http://127.0.0.1:9100/mcp --dry-run
+
+# 4. Scan (authorized because it's your lab), naming the tools it may call
 mcp-sentinel scan --url http://127.0.0.1:9100/mcp --authorized \
+    --allow-active-tool fetch_url --allow-active-tool echo \
     --json report.json --html report.html
 ```
 
@@ -132,8 +135,9 @@ Earlier runs also shaped the checks:
 
 ## Reports & CI
 
-- `--json report.json` — machine-readable report (schema `1.1`) for diffing and ingestion.
+- `--json report.json` — machine-readable report (schema `1.2`) for diffing and ingestion.
 - `--html report.html` — self-contained HTML report (no external assets).
+- Both list every tool call the active checks sent, and every tool they were refused, with the reason.
 - `--fail-on {info,low,medium,high,critical}` — process exits non-zero when a finding at or above the threshold is present, so a scan can gate a pipeline. See the [CI workflow](.github/workflows/ci.yml).
 
 ## Limitations
@@ -143,7 +147,7 @@ MCP Sentinel reports **evidence for human review, not proof of exploitability**.
 - Passive capability/metadata checks (`excessive_permissions`, `tool_poisoning`, `sensitive_data`) are signature/heuristic based: they flag what is *exposed*, cannot see server-side sandboxing or implementation, and will miss novel phrasings or bespoke secret formats.
 - `prompt_injection.direct` confirms that input is *reflected* into the agent's context — the precondition for injection — not that a downstream model obeys it (that depends on the agent).
 - `ssrf.oob_callback` confirms SSRF directly when the server reaches the loopback canary (local/lab targets). For remote targets, pass `--oob-url` (interactsh / Burp Collaborator): the check delivers token-tagged payloads, but confirmation is manual (you verify the callback on your collaborator), so those findings are `TENTATIVE`. Fully blind SSRF with no callback remains out of scope.
-- Active checks never invoke tools that look side-effecting (`delete_file`, `git_commit`, `send_email`, ...) or that the server annotates as such, so vulnerabilities in those tools are not tested. The filter relies on tool names, descriptions and annotations and is a heuristic.
+- Active checks call only the tools named with `--allow-active-tool`, and never one that looks side-effecting (`delete_file`, `git_commit`, `send_email`, ...) or that the server annotates as such, even if named. The other tools are not actively tested; the report lists those that were refused. A tool with no text parameter gives the active checks nothing to test and is not listed. The side-effect filter relies on what the server says about its tools and is a heuristic, so review a tool before naming it.
 - `auth.enforcement` authenticates as a single operator; it does not test cross-principal authorization, token scopes, or network-layer auth.
 - The HTTP client implements the Streamable HTTP transport (JSON + SSE responses, session id, protocol-version header) and is interop-tested against the official MCP Python SDK. For OAuth it supports the **client-credentials grant** (machine-to-machine: token caching, auto-refresh on expiry/401) and static bearer tokens. It does **not** implement the interactive authorization-code + PKCE flow (which needs a human/browser and doesn't fit an automated scanner), server-initiated streams over a standalone `GET` SSE channel, or stream resumability / event-store replay.
 
@@ -153,7 +157,7 @@ Each check documents what it detects *and cannot detect* in its module docstring
 
 ```bash
 pip install -e ".[dev]"
-pytest            # 338 tests, run checks against the lab
+pytest            # 390 tests, run checks against the lab
 ruff check .
 mypy src
 ```

@@ -2,20 +2,29 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from typing import Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 import mcp_sentinel.checks  # noqa: F401 - registers built-in checks
 from mcp_sentinel import __version__
 from mcp_sentinel.config import ConfigError, load_targets
 from mcp_sentinel.engine import Engine
-from mcp_sentinel.logging import configure_logging
-from mcp_sentinel.models import OAuthConfig, ScanResult, Severity, Target, Transport
+from mcp_sentinel.logging import configure_logging, printable
+from mcp_sentinel.models import (
+    CallStatus,
+    OAuthConfig,
+    ScanResult,
+    Severity,
+    Target,
+    Transport,
+)
 from mcp_sentinel.registry import all_checks, instantiate
 from mcp_sentinel.reporting import write_html_report, write_json_report
 
@@ -40,6 +49,11 @@ EXIT_FINDINGS = 2
 EXIT_ERROR = 1
 
 
+def _plain(text: object) -> str:
+    """Text from the target or a config file, printed as is: no Rich markup, no controls."""
+    return escape(printable(text))
+
+
 def _version_callback(value: bool) -> None:
     if value:
         console.print(f"mcp-sentinel {__version__}")
@@ -56,10 +70,50 @@ def main(
     configure_logging("DEBUG" if verbose else "INFO")
 
 
+def _print_tool_calls(result: ScanResult) -> None:
+    """Say which tools the active checks called, and which they left untested."""
+    called = result.calls_per_tool()
+    if called and not result.dry_run:
+        listing = ", ".join(f"{_plain(tool)} x{n}" for tool, n in called.items())
+        console.print(f"\nTool calls sent: {sum(called.values())} ({listing})")
+    untested: dict[str, list[str]] = {}
+    for tool, why in result.tools_not_called().items():
+        untested.setdefault(why, []).append(_plain(tool))
+    label = "Would not be tested" if result.dry_run else "Not tested"
+    for why, tools in untested.items():
+        console.print(f"[yellow]{label}[/] ({why}): {', '.join(tools)}")
+
+
+def _print_plan(result: ScanResult) -> None:
+    """Output of a dry run: every request the active checks would send."""
+    result = result.redacted()
+    console.print(f"[bold]Dry run for {_plain(result.target.name)}[/]: no tool was called.")
+    planned = [c for c in result.tool_calls if c.status is CallStatus.PLANNED]
+    if planned:
+        table = Table(title=f"Tool calls a scan would send ({len(planned)})")
+        for column in ("Tool", "Check", "Arguments"):
+            table.add_column(column, overflow="fold")
+        for c in planned:
+            table.add_row(_plain(c.tool), c.check_id,
+                          _plain(json.dumps(c.arguments, ensure_ascii=False)))
+        console.print(table)
+    elif not result.errors:
+        console.print("A scan would call no tool.")
+    _print_tool_calls(result)
+    for cr in result.check_results:
+        reason = (cr.skipped_reason or "").removeprefix("dry run: ")
+        if reason.startswith("would send"):
+            console.print(f"{cr.check_id} {reason}")
+    if not result.target.authorized:
+        console.print("[yellow]The scan itself also needs --authorized.[/]")
+    for e in result.errors:
+        console.print(f"[red]{_plain(e)}[/]")
+
+
 def _print_summary(result: ScanResult) -> None:
     result = result.redacted()
     counts = result.severity_counts()
-    table = Table(title=f"Findings for {result.target.name}", show_lines=False)
+    table = Table(title=f"Findings for {_plain(result.target.name)}", show_lines=False)
     table.add_column("Severity")
     table.add_column("Count", justify="right")
     for sev in ["critical", "high", "medium", "low", "info"]:
@@ -70,12 +124,13 @@ def _print_summary(result: ScanResult) -> None:
         [Severity.CRITICAL, Severity.HIGH, Severity.MEDIUM, Severity.LOW, Severity.INFO])}
     for f in sorted(result.findings, key=lambda x: order[x.severity]):
         style = _SEV_STYLE[f.severity.value]
-        loc = f" [dim]({f.location})[/]" if f.location else ""
-        console.print(f"[{style}]{f.severity.value.upper():8}[/] {f.title}{loc}")
+        loc = f" [dim]({_plain(f.location)})[/]" if f.location else ""
+        console.print(f"[{style}]{f.severity.value.upper():8}[/] {_plain(f.title)}{loc}")
+    _print_tool_calls(result)
     if result.errors:
         console.print("\n[yellow]Scan notes:[/]")
         for e in result.errors:
-            console.print(f"  - {e}")
+            console.print(f"  - {_plain(e)}")
 
 
 def _build_target(
@@ -86,6 +141,7 @@ def _build_target(
     authorized: bool,
     oauth: OAuthConfig | None = None,
     oob_url: str | None = None,
+    allow_active_tools: list[str] | None = None,
 ) -> Target:
     if url and stdio:
         console.print("[red]Provide either --url or --stdio, not both.[/]")
@@ -94,6 +150,7 @@ def _build_target(
         return Target(
             name=name or url, transport=Transport.HTTP, url=url,
             auth_token=token, oauth=oauth, oob_url=oob_url, authorized=authorized,
+            allow_active_tools=allow_active_tools or [],
         )
     if stdio:
         import shlex
@@ -101,6 +158,7 @@ def _build_target(
         return Target(
             name=name or stdio, transport=Transport.STDIO,
             command=shlex.split(stdio), authorized=authorized,
+            allow_active_tools=allow_active_tools or [],
         )
     console.print("[red]A target is required: use --url, --stdio, or --config.[/]")
     raise typer.Exit(EXIT_ERROR)
@@ -136,16 +194,16 @@ def discover(
     engine = Engine(checks=instantiate(include=["discovery.enumerate"]))
     result = engine.scan(target).redacted()
     if result.errors:
-        console.print(f"[red]{result.errors[0]}[/]")
+        console.print(f"[red]{_plain(result.errors[0])}[/]")
         raise typer.Exit(EXIT_ERROR)
     for cr in result.check_results:
         for f in cr.findings:
-            console.print(f"[bold]{f.title}[/]")
+            console.print(f"[bold]{_plain(f.title)}[/]")
             ev = f.evidence
             if "tools" in ev:
-                console.print(f"  tools:     {', '.join(ev['tools']) or '(none)'}")
-                console.print(f"  resources: {', '.join(ev['resources']) or '(none)'}")
-                console.print(f"  prompts:   {', '.join(ev['prompts']) or '(none)'}")
+                console.print(f"  tools:     {_plain(', '.join(ev['tools'])) or '(none)'}")
+                console.print(f"  resources: {_plain(', '.join(ev['resources'])) or '(none)'}")
+                console.print(f"  prompts:   {_plain(', '.join(ev['prompts'])) or '(none)'}")
 
 
 @app.command()
@@ -166,7 +224,15 @@ def scan(
         False, "--authorized",
         help="Attest that active testing of the target is authorized (enables active checks).",
     ),
+    allow_active_tool: Optional[list[str]] = typer.Option(
+        None, "--allow-active-tool", metavar="NAME",
+        help="Exact name of a tool active checks may call; repeat for each tool. "
+             "Without it, no tool is called."),
     passive: bool = typer.Option(False, "--passive", help="Run passive checks only."),
+    dry_run: bool = typer.Option(
+        False, "--dry-run",
+        help="List the tool calls active checks would send, without sending any. "
+             "Does not need --authorized."),
     delay: float = typer.Option(
         0.0, "--delay",
         help="Minimum seconds between requests (rate-limit / politeness for real targets)."),
@@ -179,10 +245,15 @@ def scan(
 ) -> None:
     """Run a security assessment against one or more MCP targets."""
     if config:
+        if allow_active_tool:
+            # Which of the targets would it apply to? Ask rather than ignore it.
+            console.print("[red]With --config, list the tools under 'allow_active_tools' in "
+                          "each target instead of using --allow-active-tool.[/]")
+            raise typer.Exit(EXIT_ERROR)
         try:
             targets = load_targets(config)
         except ConfigError as e:
-            console.print(f"[red]Config error:[/] {e}")
+            console.print(f"[red]Config error:[/] {escape(str(e))}")
             raise typer.Exit(EXIT_ERROR) from None
     else:
         oauth_cfg: OAuthConfig | None = None
@@ -198,7 +269,8 @@ def scan(
                 client_secret=oauth_client_secret, scope=oauth_scope,
             )
         targets = [_build_target(url, stdio, name, token, authorized,
-                                 oauth=oauth_cfg, oob_url=oob_url)]
+                                 oauth=oauth_cfg, oob_url=oob_url,
+                                 allow_active_tools=allow_active_tool)]
 
     inc = include.split(",") if include else None
     exc = exclude.split(",") if exclude else None
@@ -208,9 +280,12 @@ def scan(
 
     for target in targets:
         checks = instantiate(include=inc, exclude=exc, passive_only=passive)
-        engine = Engine(checks=checks, request_delay=delay)
+        engine = Engine(checks=checks, request_delay=delay, dry_run=dry_run)
         result = engine.scan(target)
-        _print_summary(result)
+        if dry_run:
+            _print_plan(result)
+        else:
+            _print_summary(result)
 
         if json_out:
             p = write_json_report(result, json_out)

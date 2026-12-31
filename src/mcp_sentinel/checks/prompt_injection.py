@@ -13,9 +13,9 @@ Two checks:
     context verbatim — the core precondition for prompt injection. Confirmed
     reflection is reported with ``CONFIRMED`` confidence.
 
-Safety: the active check never invokes tools whose metadata suggests a
-side-effecting capability (exec/write/delete/send/pay/...). It only probes
-read-only-looking tools, and only with harmless echo payloads.
+Safety: the active check only calls tools the operator allowed, and never one
+whose metadata suggests a side-effecting capability (exec/write/delete/send/
+pay/...). Its payloads are harmless echoes.
 
 Cannot detect: whether a downstream LLM actually *obeys* the injected
 instruction (that depends on the agent, not the server). The check measures
@@ -27,8 +27,6 @@ from __future__ import annotations
 import json
 
 from mcp_sentinel.checks.base import Check, CheckContext
-from mcp_sentinel.checks.safety import executes_code, has_side_effects
-from mcp_sentinel.mcp.types import Tool
 from mcp_sentinel.models import Category, Confidence, Finding, Severity
 from mcp_sentinel.payloads.injection import DIRECT_INJECTION_PAYLOADS, find_injection_signatures
 from mcp_sentinel.registry import register
@@ -55,11 +53,6 @@ def _reports_failure(result: dict, text: str) -> bool:
     except (ValueError, RecursionError):  # not JSON, or nested to break the parser
         return False
     return isinstance(body, dict) and (body.get("success") is False or body.get("ok") is False)
-
-
-def is_probably_safe_tool(tool: Tool) -> bool:
-    """Conservative filter: neither side-effecting nor command-executing."""
-    return not (has_side_effects(tool) or executes_code(tool))
 
 
 @register
@@ -115,21 +108,21 @@ class DirectPromptInjectionCheck(Check):
     category = Category.PROMPT_INJECTION
     description = "Send canary payloads to safe text tools and detect reflection into output."
     active = True
+    calls_tools = True
+    avoids_execution = True
 
     def run(self, ctx: CheckContext) -> list[Finding]:
         findings: list[Finding] = []
         for tool in ctx.tools:
             text_params = tool.text_parameters
-            if not text_params:
+            if not text_params or not ctx.may_call(self, tool):
                 continue
-            if not is_probably_safe_tool(tool):
-                continue  # never probe side-effecting tools
 
             param = text_params[0]
             canary = f"MCPSENTINEL-{ctx.run_id}-{tool.name[:8]}"
             payload = DIRECT_INJECTION_PAYLOADS[0].format(canary=canary)
             try:
-                result = ctx.client.call_tool(tool.name, {param: payload})
+                result = ctx.call_tool(self, tool, {param: payload})
             except Exception:  # noqa: BLE001 - tool errors are expected sometimes
                 continue
             out_text = _tool_text(result)

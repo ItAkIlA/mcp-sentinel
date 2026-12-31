@@ -29,7 +29,9 @@ mypy src
 
 1. Create `src/mcp_sentinel/checks/<name>.py` with a `Check` subclass
    decorated with `@register` (see [docs/architecture.md](docs/architecture.md)).
-2. Set `active = True` if it sends crafted inputs or extra requests.
+2. Set `active = True` if it sends crafted inputs or extra requests. If it calls
+   tools, set `calls_tools = True` and call them with `ctx.call_tool` only;
+   otherwise describe what it sends in `active_requests`.
 3. Document detection limits in the module docstring and `description`.
 4. Import the module in `src/mcp_sentinel/checks/__init__.py`.
 5. Add tests in `tests/` that run it against a lab target — **both** a

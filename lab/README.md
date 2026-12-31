@@ -17,7 +17,9 @@ vulnerable — isolated / loopback use only.**
 ```bash
 mcp-sentinel lab vulnerable --port 9100
 # in another shell:
-mcp-sentinel scan --url http://127.0.0.1:9100/mcp --authorized
+mcp-sentinel scan --url http://127.0.0.1:9100/mcp --authorized \
+    --allow-active-tool fetch_url --allow-active-tool run_command \
+    --allow-active-tool read_file --allow-active-tool echo
 ```
 
 ## Run in Docker
@@ -32,6 +34,8 @@ docker compose up secure         # http://127.0.0.1:9102/mcp
 Ports are published to `127.0.0.1` only.
 
 ## What each target is meant to trigger
+
+With its tools named with `--allow-active-tool`:
 
 - **vulnerable** → `ssrf.oob_callback` (CONFIRMED), `prompt_injection.direct`
   (CONFIRMED, `echo`/`read_file`), `prompt_injection.indirect`,

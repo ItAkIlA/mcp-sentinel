@@ -47,7 +47,8 @@ docker compose up vulnerable      # or: poisoned | secure
 Then scan from the host:
 
 ```bash
-mcp-sentinel scan --url http://127.0.0.1:9100/mcp --authorized
+mcp-sentinel scan --url http://127.0.0.1:9100/mcp --authorized \
+    --allow-active-tool fetch_url --allow-active-tool echo
 ```
 
 See [lab/README.md](../lab/README.md) for details and the safety notes.

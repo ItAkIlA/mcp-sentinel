@@ -12,7 +12,7 @@ def test_json_report(run_scan, vuln_target, tmp_path):
 
     path = write_json_report(res, tmp_path / "r.json")
     loaded = json.loads(path.read_text())
-    assert loaded["schema_version"] == "1.1"
+    assert loaded["schema_version"] == "1.2"
     assert loaded["result"]["target"]["name"] == "vuln"
 
 

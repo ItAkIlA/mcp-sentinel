@@ -77,7 +77,8 @@ def test_scan_html_and_passive_and_exclude(serve_raw, tmp_path):
 def test_scan_include_category(serve_raw):
     url = serve_raw(vulnerable_server.build())
     result = runner.invoke(
-        app, ["scan", "--url", url, "--authorized", "--include", "ssrf", "--fail-on", "high"]
+        app, ["scan", "--url", url, "--authorized", "--allow-active-tool", "fetch_url",
+              "--include", "ssrf", "--fail-on", "high"]
     )
     assert result.exit_code == 2
     assert "SSRF confirmed" in result.stdout

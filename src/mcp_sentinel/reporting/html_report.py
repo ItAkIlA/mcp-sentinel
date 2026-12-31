@@ -8,7 +8,7 @@ from pathlib import Path
 
 from jinja2 import Environment, select_autoescape
 
-from mcp_sentinel.models import Evidence, ScanResult, Severity
+from mcp_sentinel.models import CallStatus, Evidence, ScanResult, Severity
 
 _SEV_COLOR = {
     "critical": "#7f1d1d",
@@ -57,6 +57,10 @@ _TEMPLATE = """<!DOCTYPE html>
   .exch { border-left: 2px solid #1f2630; padding-left: 10px; margin: 10px 0; }
   .lbl { color: #8b949e; font-size: .72rem; text-transform: uppercase; letter-spacing: .05em;
          margin: 8px 0 2px; }
+  table.calls { width: 100%; border-collapse: collapse; font-size: .8rem; margin-top: 8px; }
+  table.calls th, table.calls td { text-align: left; vertical-align: top; padding: 4px 8px;
+         border-bottom: 1px solid #1f2630; }
+  table.calls td:nth-child(3) { word-break: break-all; }
 </style>
 </head>
 <body>
@@ -69,6 +73,7 @@ _TEMPLATE = """<!DOCTYPE html>
     mcp-sentinel v{{ version }}
   </div>
 
+  {% if not dry_run %}
   <div class="cards">
     {% for sev, n in counts.items() %}
     <div class="card" style="border-top:3px solid {{ colors[sev] }}">
@@ -77,9 +82,13 @@ _TEMPLATE = """<!DOCTYPE html>
     </div>
     {% endfor %}
   </div>
+  {% endif %}
 
-  {% if authorized %}
-    <p class="muted">Active checks executed (target attested as authorized).</p>
+  {% if dry_run %}
+    <p class="muted"><strong>Dry run.</strong> The server was only asked what it offers: no check
+    was run and no tool was called. The calls below are what a scan would send.</p>
+  {% elif authorized %}
+    <p class="muted">Active checks enabled (target attested as authorized).</p>
   {% else %}
     <p class="muted">Passive checks only &mdash; target was not marked authorized, so active
     (intrusive) checks were skipped.</p>
@@ -92,8 +101,32 @@ _TEMPLATE = """<!DOCTYPE html>
   </div>
   {% endif %}
 
-  <h2>Findings ({{ findings|length }})</h2>
-  {% if not findings %}
+  {% if calls or not_called %}
+  <h2>{{ "Planned tool calls" if dry_run else "Tool calls" }} ({{ calls|length }})</h2>
+  {% if not_called %}
+  <div class="finding" style="border-left-color:#b45309">
+    <h3>{{ "Tools that would not be tested" if dry_run else "Tools not tested" }}</h3>
+    {% for tool, why in not_called.items() %}
+    <div class="meta"><code>{{ tool }}</code> &mdash; {{ why }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if calls %}
+  <details><summary class="muted">Every tool call the active checks {{ "would send" if dry_run else "sent" }}</summary>
+  <table class="calls">
+    <tr><th>Tool</th><th>Check</th><th>Arguments</th><th>Exchange</th></tr>
+    {% for c in calls %}
+    <tr><td><code>{{ c.tool }}</code></td><td>{{ c.check_id }}</td>
+      <td><code>{{ c.arguments|tojson }}</code></td>
+      <td>{{ c.exchange_id or "" }}{% if c.error %} {{ c.error }}{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+  </details>
+  {% endif %}
+  {% endif %}
+
+  {% if not dry_run %}<h2>Findings ({{ findings|length }})</h2>{% endif %}
+  {% if not findings and not dry_run %}
     <p class="muted">No findings.</p>
   {% endif %}
   {% for f in findings %}
@@ -217,7 +250,10 @@ def render_html(result: ScanResult) -> str:
         colors=_SEV_COLOR,
         findings=[_F(f) for f in findings],
         authorized=result.target.authorized,
+        dry_run=result.dry_run,
         errors=result.errors,
+        calls=[c for c in result.tool_calls if c.status is not CallStatus.REFUSED],
+        not_called=result.tools_not_called(),
     )
 
 

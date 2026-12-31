@@ -233,7 +233,8 @@ def test_active_checks_confirm_on_real_sdk_server(sdk_active_url):
     from mcp_sentinel.models import Confidence
 
     target = Target(name="sdk-active", transport=Transport.HTTP,
-                    url=sdk_active_url, authorized=True)
+                    url=sdk_active_url, authorized=True,
+                    allow_active_tools=["fetch_url", "echo"])
     res = Engine(instantiate(include=["ssrf.oob_callback", "prompt_injection.direct"]),
                  timeout=20).scan(target)
     assert not res.errors, f"unexpected scan errors: {res.errors}"

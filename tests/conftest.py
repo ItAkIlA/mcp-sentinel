@@ -30,11 +30,16 @@ def run_scan():
 
 @pytest.fixture
 def serve() -> Iterator[Callable[..., Target]]:
-    """Factory fixture: start a server, return a Target, clean up afterwards."""
+    """Factory fixture: start a server, return a Target, clean up afterwards.
+
+    Every tool of the server is allowed unless ``allow_tools`` says otherwise:
+    most tests are about what a check does once it may call a tool.
+    """
     servers: list[MCPServer] = []
 
     def _serve(server: MCPServer, *, authorized: bool = True,
-               auth_token: str | None = None, name: str = "test") -> Target:
+               auth_token: str | None = None, name: str = "test",
+               allow_tools: list[str] | None = None) -> Target:
         host, port = server.serve("127.0.0.1", 0)
         servers.append(server)
         return Target(
@@ -43,6 +48,7 @@ def serve() -> Iterator[Callable[..., Target]]:
             url=f"http://{host}:{port}/mcp",
             authorized=authorized,
             auth_token=auth_token,
+            allow_active_tools=list(server._tools) if allow_tools is None else allow_tools,
         )
 
     yield _serve

@@ -38,7 +38,8 @@ def reflect_target():
         h, p = s.serve("127.0.0.1", 0)
         servers.append(s)
         return Target(name="reflect", transport=Transport.HTTP,
-                      url=f"http://{h}:{p}/mcp", authorized=True)
+                      url=f"http://{h}:{p}/mcp", authorized=True,
+                      allow_active_tools=["echotool", "errtool"])
 
     yield _serve
     for s in servers:

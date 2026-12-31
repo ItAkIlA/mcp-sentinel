@@ -20,14 +20,15 @@ Two modes:
   callback, so findings are ``TENTATIVE`` and carry a correlation token the
   operator verifies on the collaborator.
 
-Tools whose metadata suggests a side effect (delete/send/post/...) are never
-invoked, even if they accept a URL.
+Only tools the operator allowed are invoked, and never one whose metadata
+suggests a side effect (delete/send/post/...), even if it accepts a URL.
 
 Detects: server-side request forgery on URL-accepting tools.
 
 Cannot detect (local mode): SSRF that is blind with no observable side effect
 reachable by our loopback canary, or tools whose URL parameter we failed to
-identify, or SSRF in a tool skipped as side-effecting. In external-OOB mode
+identify, or SSRF in a tool that was not allowed or was
+skipped as side-effecting. In external-OOB mode
 confirmation is manual (out of band), so a
 delivered probe is a lead, not proof.
 """
@@ -42,13 +43,15 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from mcp_sentinel.checks.base import Check, CheckContext
-from mcp_sentinel.checks.safety import has_side_effects
 from mcp_sentinel.mcp.types import Tool
 from mcp_sentinel.models import Category, Confidence, Finding, Severity
 from mcp_sentinel.registry import register
 
 _URL_PARAM = re.compile(r"(url|uri|link|endpoint|webhook|address|href|src|target|host)", re.I)
 _FETCH_HINT = re.compile(r"(fetch|http|request|download|crawl|scrape|proxy|retrieve|get\s+url)", re.I)
+
+# Seconds a fetching tool gets to call the canary back.
+_CALLBACK_WAIT = 2.0
 
 
 def _oob_payload_url(oob_url: str, token: str) -> str:
@@ -102,7 +105,8 @@ class CanaryServer:
         threading.Thread(target=self._httpd.serve_forever, daemon=True).start()
 
     def url_for(self, token: str) -> str:
-        return f"http://{self.host}:{self.port}/{token}"
+        # No port is bound in a dry run, where the listener is never started.
+        return f"http://{self.host}:{self.port or '<port>'}/{token}"
 
     def was_hit(self, token: str) -> bool:
         return any(token in h for h in self.hits)
@@ -130,10 +134,14 @@ class SSRFCheck(Check):
     category = Category.SSRF
     description = "Confirm server-side request forgery on URL tools via a loopback OOB canary."
     active = True
+    calls_tools = True
 
     def run(self, ctx: CheckContext) -> list[Finding]:
         candidates = [
-            (t, p) for t in ctx.tools if not has_side_effects(t) for p in _url_params(t)
+            (tool, param)
+            for tool in ctx.tools
+            if (params := _url_params(tool)) and ctx.may_call(self, tool)
+            for param in params
         ]
         if not candidates:
             return []
@@ -144,16 +152,19 @@ class SSRFCheck(Check):
             return self._run_external_oob(ctx, candidates)
 
         canary = CanaryServer()
-        canary.start()
+        if not ctx.dry_run:
+            canary.start()
         findings: list[Finding] = []
         try:
             for tool, param in candidates:
                 token = f"ssrf-{ctx.run_id}-{tool.name[:10]}"
                 payload_url = canary.url_for(token)
                 with contextlib.suppress(Exception):
-                    ctx.client.call_tool(tool.name, {param: payload_url})
+                    ctx.call_tool(self, tool, {param: payload_url})
+                if ctx.dry_run:
+                    continue
                 # Give async fetchers a moment to call back.
-                deadline = time.time() + 2.0
+                deadline = time.time() + _CALLBACK_WAIT
                 while time.time() < deadline and not canary.was_hit(token):
                     time.sleep(0.05)
                 if canary.was_hit(token):
@@ -204,7 +215,9 @@ class SSRFCheck(Check):
             token = _oob_token(ctx.run_id, tool.name)
             payload_url = _oob_payload_url(oob_url, token)
             with contextlib.suppress(Exception):
-                ctx.client.call_tool(tool.name, {param: payload_url})
+                ctx.call_tool(self, tool, {param: payload_url})
+            if ctx.dry_run:
+                continue
             findings.append(
                 self.finding(
                     ctx,

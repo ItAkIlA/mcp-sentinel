@@ -4,6 +4,7 @@
     "transport": "http",
     "url": "http://127.0.0.1:9100/mcp",
     "authorized": true,
+    "allow_active_tools": ["fetch_url", "run_command", "read_file", "echo"],
     "notes": "Local intentionally-vulnerable lab target."
   },
   {
@@ -12,6 +13,7 @@
     "url": "http://127.0.0.1:9102/mcp",
     "auth_token": "secret-token-123",
     "authorized": true,
+    "allow_active_tools": ["get_weather", "fetch_weather"],
     "notes": "Hardened baseline lab target."
   },
   {

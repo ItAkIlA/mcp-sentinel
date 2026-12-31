@@ -75,20 +75,30 @@ evidence for review.
 ## Safety invariants
 
 - Active checks never run against a target not marked `authorized`.
-- Active checks never invoke tools whose name or description suggests a side
-  effect (write/delete/commit/move/send/pay/...), or whose MCP annotations
+- Active checks call only the tools the operator named (`--allow-active-tool`).
+  By default that is none. Names must match exactly and there is no wildcard. A
+  name is all the operator approves: the server decides what is behind it, and
+  can change that between a dry run and a scan.
+- Active checks never invoke tools, named or not, whose name or description
+  suggests a side effect (write/delete/commit/move/send/pay/...), or whose MCP annotations
   declare one (`readOnlyHint: false` or `destructiveHint: true`). A
   `readOnlyHint: true` claim is never used to clear a tool. All checks share one
   filter (`checks/safety.py`), which splits names into words, so `delete_file`,
   `deleteFile` and `delete-file` are treated alike. It is a heuristic over
   server-supplied metadata: a tool that hides what it does in its name,
-  description and annotations can still be invoked, so authorize targets
-  accordingly.
+  description and annotations passes it, and is then only stopped by not being
+  named.
+- Every tool call goes through one gate, `CheckContext.call_tool`, which applies
+  the rules above and records the call, or the refusal, in the report. A test
+  fails if a check reaches the client by another way.
+- A dry run sends only the enumeration requests a passive scan also sends.
 - `prompt_injection.direct` additionally avoids command-executing tools
-  (exec/shell/run/...). `tool_injection.probe` does probe those, with
+  (exec/shell/run/...). `tool_injection.probe` does probe those once named, with
   non-destructive payloads, because they are what it tests.
 - The SSRF check only directs tools at its own loopback canary; it never
   targets third-party or internal infrastructure.
 - Auth probing is limited to read-only methods (`tools/list`).
 - The operator's own credentials (tokens, headers, OAuth secret, credentials in
   the URL or stdio command) are removed from reports and console output.
+- Text supplied by the server is printed literally: no markup, and control
+  characters escaped, so it cannot hide or forge lines of the output.
