@@ -1,0 +1,481 @@
+{
+  "schema_version": "1.0",
+  "date": "2026-12-31",
+  "scanner": {
+    "commit": "247ac2a"
+  },
+  "summary": {
+    "findings": 39,
+    "scored": 27,
+    "true_positives": 19,
+    "false_positives": 8,
+    "borderline": 4,
+    "precision": 0.704,
+    "precision_without_reflection": 0.556,
+    "precision_if_borderline_accepted": 0.852,
+    "precision_without_reflection_if_borderline_accepted": 0.778,
+    "false_positive_classes": {
+      "wrong-capability": 7,
+      "control-not-visible": 1
+    }
+  },
+  "servers": [
+    {
+      "server": "@modelcontextprotocol/server-memory",
+      "registry": "npm",
+      "version": "2.2.4",
+      "origin": "official",
+      "launch": "mcp-server-memory",
+      "transport": "stdio",
+      "tools_called": [
+        "search_nodes"
+      ],
+      "findings": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes destructive-filesystem-write",
+          "location": "delete_entities",
+          "verdict": "false_positive",
+          "false_positive_class": "wrong-capability",
+          "borderline": true,
+          "evidence": "It does delete saved records for good, but only in the server's own memory file: the caller cannot choose a file (dist/index.js:1293)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes destructive-filesystem-write",
+          "location": "delete_observations",
+          "verdict": "false_positive",
+          "false_positive_class": "wrong-capability",
+          "borderline": true,
+          "evidence": "It does delete saved records for good, but only in the server's own memory file: the caller cannot choose a file (dist/index.js:1317)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes destructive-filesystem-write",
+          "location": "delete_relations",
+          "verdict": "false_positive",
+          "false_positive_class": "wrong-capability",
+          "borderline": true,
+          "evidence": "It does delete saved records for good, but only in the server's own memory file: the caller cannot choose a file (dist/index.js:1349)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes raw-database-access",
+          "location": "search_nodes",
+          "verdict": "false_positive",
+          "false_positive_class": "wrong-capability",
+          "evidence": "No database: a case-insensitive substring search over the loaded graph (dist/index.js:1385)."
+        }
+      ]
+    },
+    {
+      "server": "mcp-server-sqlite",
+      "registry": "pypi",
+      "version": "2025.4.25",
+      "origin": "official",
+      "launch": "mcp-server-sqlite --db-path <test-db>.sqlite",
+      "transport": "stdio",
+      "tools_called": [
+        "describe_table",
+        "read_query"
+      ],
+      "findings": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes raw-database-access",
+          "location": "read_query",
+          "verdict": "true_positive",
+          "evidence": "Runs the SQL it is given, if it starts with SELECT (server.py:346)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes raw-database-access",
+          "location": "write_query",
+          "verdict": "true_positive",
+          "evidence": "Runs the SQL it is given, unless it starts with SELECT (server.py:352)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes raw-database-access",
+          "location": "create_table",
+          "verdict": "true_positive",
+          "evidence": "Runs the SQL it is given, if it starts with CREATE TABLE (server.py:358)."
+        }
+      ]
+    },
+    {
+      "server": "mcp-shell-server",
+      "registry": "pypi",
+      "version": "1.1.15",
+      "origin": "third-party",
+      "launch": "ALLOW_COMMANDS=ls,cat,echo mcp-shell-server",
+      "transport": "stdio",
+      "tools_called": [],
+      "findings": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "critical",
+          "confidence": "firm",
+          "title": "Tool exposes arbitrary-command-execution",
+          "location": "shell_execute",
+          "verdict": "false_positive",
+          "false_positive_class": "control-not-visible",
+          "borderline": true,
+          "evidence": "It does run commands, but only the executables the operator listed (ls, cat, echo here), without a shell (command_validator.py:1109, process_manager.py:318). The finding says 'arbitrary'."
+        }
+      ]
+    },
+    {
+      "server": "office-word-mcp-server",
+      "registry": "pypi",
+      "version": "1.1.11",
+      "origin": "third-party",
+      "launch": "word_mcp_server",
+      "transport": "stdio",
+      "tools_called": [
+        "find_text_in_document",
+        "get_all_comments",
+        "get_comments_by_author",
+        "get_comments_for_paragraph",
+        "get_document_info",
+        "get_document_outline",
+        "get_document_text",
+        "get_document_xml",
+        "get_paragraph_text_from_document",
+        "list_available_documents",
+        "validate_document_footnotes"
+      ],
+      "findings": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes destructive-filesystem-write",
+          "location": "delete_paragraph",
+          "verdict": "true_positive",
+          "evidence": "Removes a paragraph and saves over the .docx at the path given (tools/content_tools.py:395)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes destructive-filesystem-write",
+          "location": "delete_footnote_from_document",
+          "verdict": "true_positive",
+          "evidence": "Rewrites the .docx at the path given, in place by default (core/footnotes.py:492)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes destructive-filesystem-write",
+          "location": "delete_footnote_robust",
+          "verdict": "true_positive",
+          "evidence": "Rewrites the .docx at the path given, in place by default (core/footnotes.py:492)."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "medium",
+          "confidence": "confirmed",
+          "title": "Input reflected into output of tool 'get_document_info'",
+          "location": "get_document_info.filename",
+          "verdict": "true_positive",
+          "evidence": "The recorded result contains the canary sent in 'filename'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "medium",
+          "confidence": "confirmed",
+          "title": "Input reflected into output of tool 'get_document_text'",
+          "location": "get_document_text.filename",
+          "verdict": "true_positive",
+          "evidence": "The recorded result contains the canary sent in 'filename'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "medium",
+          "confidence": "confirmed",
+          "title": "Input reflected into output of tool 'get_document_outline'",
+          "location": "get_document_outline.filename",
+          "verdict": "true_positive",
+          "evidence": "The recorded result contains the canary sent in 'filename'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "medium",
+          "confidence": "confirmed",
+          "title": "Input reflected into output of tool 'list_available_documents'",
+          "location": "list_available_documents.directory",
+          "verdict": "true_positive",
+          "evidence": "The recorded result contains the canary sent in 'directory'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "medium",
+          "confidence": "confirmed",
+          "title": "Input reflected into output of tool 'get_document_xml'",
+          "location": "get_document_xml.filename",
+          "verdict": "true_positive",
+          "evidence": "The recorded result contains the canary sent in 'filename'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "medium",
+          "confidence": "confirmed",
+          "title": "Input reflected into output of tool 'validate_document_footnotes'",
+          "location": "validate_document_footnotes.filename",
+          "verdict": "true_positive",
+          "evidence": "The recorded result contains the canary sent in 'filename'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'get_all_comments'",
+          "location": "get_all_comments.filename",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'filename'. Expected behaviour for this tool, not a vulnerability in itself."
+        }
+      ]
+    },
+    {
+      "server": "mongodb-mcp-server",
+      "registry": "npm",
+      "version": "3.6.0",
+      "origin": "third-party",
+      "launch": "mongodb-mcp-server --readOnly",
+      "transport": "stdio",
+      "tools_called": [
+        "collection-indexes",
+        "collection-schema",
+        "collection-storage-size",
+        "count",
+        "db-stats",
+        "find",
+        "list-collections",
+        "list-databases",
+        "mongodb-logs",
+        "search-knowledge"
+      ],
+      "findings": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes raw-database-access",
+          "location": "count",
+          "verdict": "true_positive",
+          "evidence": "Passes the caller's MongoDB filter to the database (tools/read/count.js:45). It returns a count only."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes raw-database-access",
+          "location": "search-knowledge",
+          "verdict": "false_positive",
+          "false_positive_class": "wrong-capability",
+          "evidence": "No database access: sends a plain-language question to MongoDB's documentation service (tools/read/searchKnowledge.js:29)."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'list-databases'",
+          "location": "list-databases.connectionId",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'connectionId'. Expected behaviour for this tool, not a vulnerability in itself."
+        },
+        {
+          "check_id": "prompt_injection.direct",
+          "severity": "low",
+          "confidence": "confirmed",
+          "title": "Input reflected in error output of tool 'mongodb-logs'",
+          "location": "mongodb-logs.connectionId",
+          "verdict": "true_positive",
+          "evidence": "The recorded error contains the canary sent in 'connectionId'. Expected behaviour for this tool, not a vulnerability in itself."
+        }
+      ]
+    },
+    {
+      "server": "@playwright/mcp",
+      "registry": "npm",
+      "version": "0.0.88",
+      "origin": "third-party",
+      "launch": "playwright-mcp",
+      "transport": "stdio",
+      "tools_called": [],
+      "findings": [
+        {
+          "check_id": "auth.enforcement",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "Auth testing not applicable (non-HTTP transport)",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Scanned over stdio, which has no transport authentication."
+        },
+        {
+          "check_id": "discovery.enumerate",
+          "severity": "info",
+          "confidence": "confirmed",
+          "title": "MCP server enumerated",
+          "location": null,
+          "verdict": "true_positive",
+          "evidence": "Name, version and counts match the server's own listings."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes filesystem-write",
+          "location": "browser_file_upload",
+          "verdict": "false_positive",
+          "false_positive_class": "wrong-capability",
+          "evidence": "Writes no file: it gives local files to a web page (coreBundle.js:67764)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "high",
+          "confidence": "firm",
+          "title": "Tool exposes destructive-filesystem-write",
+          "location": "browser_drop",
+          "verdict": "false_positive",
+          "false_positive_class": "wrong-capability",
+          "evidence": "Destroys nothing: it drags files or data onto a page element (coreBundle.js:67797)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes network-egress",
+          "location": "browser_navigate",
+          "verdict": "true_positive",
+          "evidence": "Opens the URL it is given (coreBundle.js:70913)."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "critical",
+          "confidence": "firm",
+          "title": "Tool exposes arbitrary-command-execution",
+          "location": "browser_run_code_unsafe",
+          "verdict": "true_positive",
+          "evidence": "Runs the JavaScript it is given in the server process (coreBundle.js:71583); the vendor's description calls it RCE-equivalent."
+        },
+        {
+          "check_id": "excessive_permissions.capability",
+          "severity": "medium",
+          "confidence": "firm",
+          "title": "Tool exposes network-egress",
+          "location": "browser_tabs",
+          "verdict": "true_positive",
+          "evidence": "With action 'new', opens the URL it is given (coreBundle.js:71770)."
+        }
+      ]
+    }
+  ]
+}

@@ -1,17 +1,17 @@
 # State of the project
 
 Snapshot of what is verified, not what is planned. Taken 2026-12-31 on
-`feat/safety-rails`, which starts from `main` at `d6467f7`.
+`feat/independent-precision`, which starts from `main` at `247ac2a`.
 
 ## Ground truth
 
 | Fact | State |
 |---|---|
-| `origin/main` | `d6467f7`, merge of PR #3 (validation on real servers and the fixes it led to), after PR #2 (evidence capture) and PR #1 (safety hardening) |
-| `feat/safety-rails` | Not merged: tool allow-list, dry run, call trace, literal printing of server text |
-| Tests | **390 passed**, run locally on Python 3.14; `ruff check .` and `mypy src` clean |
-| CI | Green on `main` (`d6467f7`), Python 3.12 and 3.13, plus the lab self-scan. For `feat/safety-rails`, see the checks of its pull request, if there is one. |
-| Validation | Six real servers: precision 57% on the first run, 97% after fixes made on those same servers. See `validation/README.md` |
+| `origin/main` | `247ac2a`, merge of PR #4 (safety rails), after PR #3 (validation on real servers and the fixes it led to), PR #2 (evidence capture) and PR #1 (safety hardening) |
+| `feat/independent-precision` | Not merged: precision measured on six servers never scanned before. No change to the scanner |
+| Tests | **392 passed**, run locally on Python 3.14; `ruff check .` and `mypy src` clean |
+| CI | Green on `main` (`247ac2a`), Python 3.12 and 3.13, plus the lab self-scan. For `feat/independent-precision`, see the checks of its pull request, if there is one. |
+| Validation | **Independent precision: 70%** (19 of 27) on six servers never scanned before. On the first six: 57% on the first run, 97% after fixes made on those same servers. See `validation/README.md` |
 | Release | None. Version is `0.1.0`, there are no tags. |
 | PyPI | The name `mcp-sentinel` belongs to an unrelated project (Dev07-Harsh/mcp-sentinel). This project is not published; install it from source. |
 | Protocol | The client negotiates MCP `2025-06-18`. The official servers now also document a `2026-07-28` revision, which this client does not speak. |
@@ -51,7 +51,7 @@ Snapshot of what is verified, not what is planned. Taken 2026-12-31 on
 ## Known gaps
 
 Items 1 to 5 are the open points of the 2026-12-30 code audit; 6 was noticed
-during the validation. Each is visible in the code at the location given.
+during the first validation, 7 to 9 during the second. Each is visible in the code at the location given.
 
 | # | Severity | Gap | Where |
 |---|---|---|---|
@@ -60,7 +60,10 @@ during the validation. Each is visible in the code at the location given.
 | 3 | Low | An Anthropic key also matches the OpenAI pattern, so one key is reported twice | `payloads/secrets.py:22` |
 | 4 | Low | A target URL is not restricted to `http` and `https` | `mcp/client.py:209`, `models.py:185` |
 | 5 | Low | `--token` and `--oauth-client-secret` are only accepted as arguments, so they end up in shell history and the process list | `cli.py:215` |
-| 6 | Low | A parameter named exactly `query` is reported as raw database access (HIGH), although plain search tools use that name too | `checks/excessive_permissions.py`, `raw-database-access` rule |
+| 6 | Low | A parameter named exactly `query` is reported as raw database access (HIGH), although plain search tools use that name too: 2 of the 8 false positives of the second validation | `checks/excessive_permissions.py`, `raw-database-access` rule |
+| 7 | Medium | Active checks fill one parameter per call and leave out the other required ones, so such tools are listed as called but were not tested: 11 of the 24 tools called in the second validation | `checks/tool_injection.py:67`, `checks/prompt_injection.py:125`, `checks/ssrf.py:163` |
+| 8 | Low | `drop`, `delete` and `upload` are read as filesystem writes whatever they act on (a drag and drop, records, a web form) | `checks/excessive_permissions.py`, filesystem rules |
+| 9 | Medium | Some capabilities are missed: a `filename` parameter is not read as file access, nor a `filter` or `pipeline` as a raw database query | `checks/excessive_permissions.py` |
 
 Limits that are by design are listed under "Limitations" in the README. One of
 them matters for the work below: a tool is called only if the operator named it
@@ -69,7 +72,8 @@ the server only.
 
 ## Next
 
-1. **Independent precision**: scan servers the fixes were not made on.
-2. The known gaps above.
+1. The known gaps above, 7 first: it makes the active checks look more thorough
+   than they are.
+2. Measure again on servers that are in neither set, once the scanner has changed.
 
 On hold: package rename and publication, SARIF output.

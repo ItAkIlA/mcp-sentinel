@@ -3,7 +3,7 @@
 [![CI](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/ItAkIlA/mcp-sentinel/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-390%20passing-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-392%20passing-brightgreen.svg)](tests/)
 [![Coverage](https://img.shields.io/badge/coverage-93%25-brightgreen.svg)](#development)
 
 **An offensive-security testing framework for Model Context Protocol (MCP) servers and AI-agent tool integrations.**
@@ -125,8 +125,9 @@ MCP Sentinel was run against local, sandboxed instances of six open-source MCP s
 |---|---|---|---|
 | First run | 58 | 33 | **57%** |
 | After fixing the false positives it revealed | 37 | 36 | 97% |
+| Six other servers, scanned for the first time | 27 | 19 | **70%** |
 
-The second row is not an independent measure, since the fixes were made on these same servers. Most true positives describe what a tool is able to do. One is a vulnerability, an SSRF in `markitdown-mcp` that was already public. Verdicts, evidence, method and known misses are in [`validation/`](validation/README.md).
+The second row is not an independent measure, since the fixes were made on these same servers. The third is: `server-memory`, `mcp-server-sqlite`, `mcp-shell-server`, `office-word-mcp-server`, `mongodb-mcp-server` and `@playwright/mcp` had never been scanned, and the scanner was not changed afterwards. Most true positives describe what a tool is able to do. One is a vulnerability, an SSRF in `markitdown-mcp` that was already public. Verdicts, evidence, method and known misses are in [`validation/`](validation/README.md).
 
 Earlier runs also shaped the checks:
 
@@ -146,6 +147,7 @@ MCP Sentinel reports **evidence for human review, not proof of exploitability**.
 
 - Passive capability/metadata checks (`excessive_permissions`, `tool_poisoning`, `sensitive_data`) are signature/heuristic based: they flag what is *exposed*, cannot see server-side sandboxing or implementation, and will miss novel phrasings or bespoke secret formats.
 - `prompt_injection.direct` confirms that input is *reflected* into the agent's context — the precondition for injection — not that a downstream model obeys it (that depends on the agent).
+- Active checks fill one parameter per call. A tool with several required parameters usually rejects such a call, so it is listed as called but was not really tested.
 - `ssrf.oob_callback` confirms SSRF directly when the server reaches the loopback canary (local/lab targets). For remote targets, pass `--oob-url` (interactsh / Burp Collaborator): the check delivers token-tagged payloads, but confirmation is manual (you verify the callback on your collaborator), so those findings are `TENTATIVE`. Fully blind SSRF with no callback remains out of scope.
 - Active checks call only the tools named with `--allow-active-tool`, and never one that looks side-effecting (`delete_file`, `git_commit`, `send_email`, ...) or that the server annotates as such, even if named. The other tools are not actively tested; the report lists those that were refused. A tool with no text parameter gives the active checks nothing to test and is not listed. The side-effect filter relies on what the server says about its tools and is a heuristic, so review a tool before naming it.
 - `auth.enforcement` authenticates as a single operator; it does not test cross-principal authorization, token scopes, or network-layer auth.
@@ -157,7 +159,7 @@ Each check documents what it detects *and cannot detect* in its module docstring
 
 ```bash
 pip install -e ".[dev]"
-pytest            # 390 tests, run checks against the lab
+pytest            # 392 tests, run checks against the lab
 ruff check .
 mypy src
 ```
