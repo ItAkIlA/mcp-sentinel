@@ -59,8 +59,8 @@ def terminal_demo(result: ScanResult) -> str:
     cli.console = rec
     try:
         rec.print(f"$ mcp-sentinel scan --url {result.target.url} --authorized \\")
-        rec.print("    " + " ".join(
-            f"--allow-active-tool {tool}" for tool in result.target.allow_active_tools))
+        rec.print(" \\\n".join(
+            f"    --allow-active-tool {tool}" for tool in result.target.allow_active_tools))
         rec.print()
         cli._print_summary(result)
     finally:

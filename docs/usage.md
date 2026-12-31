@@ -24,13 +24,15 @@ HTTP target:
 
 ```bash
 mcp-sentinel scan --url http://127.0.0.1:9100/mcp --authorized \
+    --allow-active-tool fetch_url --allow-active-tool echo \
     --json report.json --html report.html
 ```
 
 stdio target (a local MCP server launched as a subprocess):
 
 ```bash
-mcp-sentinel scan --stdio "python path/to/server.py" --authorized
+mcp-sentinel scan --stdio "python path/to/server.py" --authorized \
+    --allow-active-tool search
 ```
 
 With a static bearer token:
@@ -76,9 +78,40 @@ Active checks (`ssrf.oob_callback`, `prompt_injection.direct`,
 `--authorized`, your attestation that you are permitted to test the target.
 Without it, only passive checks run and active ones are reported as skipped.
 
-Even with `--authorized`, tools that look side-effecting (`delete_file`,
-`send_email`, `post_webhook`, ...) are never invoked. Each skipped tool is logged
-to stderr: it was not tested, so review it manually.
+### Allowing tools
+
+`--authorized` alone calls no tool. Name each tool the active checks may call:
+
+```bash
+mcp-sentinel scan --url http://127.0.0.1:9100/mcp --authorized \
+    --allow-active-tool fetch_url --allow-active-tool echo
+```
+
+- Names must match exactly. There is no wildcard.
+- Tools that look side-effecting (`delete_file`, `send_email`, `post_webhook`,
+  ...) are never called, even if you name them.
+- The checks that call no tool (`auth.enforcement`,
+  `transport.origin_validation`) only need `--authorized`.
+- Tools the checks were refused are listed at the end of the scan and in the
+  reports. No finding on such a tool does not mean it is safe. A tool with no
+  text parameter is not tested either, and is not listed.
+
+What a tool really does is known to its server only. Read its documentation
+before naming it, all the more so for tools that run commands or queries:
+`tool_injection.probe` does call those once they are named.
+
+### Dry run
+
+`--dry-run` connects, lists what the server offers, and shows every tool call a
+scan would send, with its arguments. It sends none of them, runs no check, and
+does not need `--authorized`.
+
+```bash
+mcp-sentinel scan --url https://mcp.example.com/mcp --dry-run \
+    --allow-active-tool search
+```
+
+Run it first without `--allow-active-tool` to see which tools could be named.
 
 ### Scanning real targets responsibly
 
@@ -102,12 +135,12 @@ remote endpoint, point the check at an external collaborator you control
 
 ```bash
 mcp-sentinel scan --url https://mcp.example.com/mcp --authorized \
-    --include ssrf.oob_callback \
+    --include ssrf.oob_callback --allow-active-tool fetch \
     --oob-url https://YOUR-ID.oast.fun
 ```
 
-The check sends token-tagged payloads to URL-accepting tools. It cannot observe
-the callback itself, so findings are `TENTATIVE` and carry a correlation token
+The check sends token-tagged payloads to the URL-accepting tools you named. It
+cannot observe the callback itself, so findings are `TENTATIVE` and carry a correlation token
 — confirm SSRF by checking your collaborator for an interaction from that token.
 
 ### Selecting checks
@@ -130,7 +163,8 @@ mcp-sentinel scan --url ... --passive                           # passive only
     "name": "lab-vuln",
     "transport": "http",
     "url": "http://127.0.0.1:9100/mcp",
-    "authorized": true
+    "authorized": true,
+    "allow_active_tools": ["fetch_url", "echo"]
   },
   {
     "name": "staging",
@@ -146,6 +180,9 @@ mcp-sentinel scan --url ... --passive                           # passive only
 mcp-sentinel scan --config targets.json --json out.json
 ```
 
+`allow_active_tools` is set per target. `--allow-active-tool` is refused with
+`--config`, since it would not say which target it is meant for.
+
 ## Reports
 
 - `--json PATH` — schema-versioned JSON (summary + full result). Good for
@@ -158,9 +195,12 @@ console output.
 
 Each finding in the HTML report has a collapsible **Proof** block showing the
 exact JSON-RPC request and response that demonstrate it (redacted); the JSON
-report carries the same under each finding's `evidence_detail` (schema 1.1). A
-finding whose confidence is not `CONFIRMED` (e.g. external out-of-band SSRF)
+report carries the same under each finding's `evidence_detail`. A finding whose confidence is not `CONFIRMED` (e.g. external out-of-band SSRF)
 shows the delivered payload but no proof, so the evidence matches the verdict.
+
+Both reports also hold the call trace: every tool call the active checks sent
+(`result.tool_calls` in JSON, schema 1.2), with its arguments and the id of its
+exchange, and every tool they were refused, with the reason.
 
 Samples (regenerated from the lab):
 [`sample-report.json`](reports/sample-report.json) /
@@ -186,6 +226,6 @@ Example GitHub Actions usage is in [.github/workflows/ci.yml](../.github/workflo
 
 | Code | Meaning |
 |---|---|
-| 0 | Completed; nothing at/above `--fail-on` |
+| 0 | Completed; nothing at/above `--fail-on`, or a dry run |
 | 1 | Scan error (connection/handshake failure) |
 | 2 | Findings at/above `--fail-on` present |

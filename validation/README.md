@@ -38,6 +38,8 @@ README documents it.
 
 - Each server ran locally over stdio, next to the scanner, in a `bwrap` sandbox
   with no network but loopback, no home directory, and throwaway test data.
+- Both runs predate the allow-list: `--authorized` then let the active checks call
+  every tool the filter did not stop. Today each tool has to be named.
 - The first run was a full active scan (`--authorized`). After the fixes,
   `markitdown-mcp` was scanned passively only, so its SSRF was not probed again.
 - **True positive**: what the finding says is true of this server, checked in

@@ -55,12 +55,15 @@ to build the lab targets; it is not a production server.
 Pydantic models form the contract shared by every layer:
 
 - `Target` — a server to assess. Carries the `authorized` attestation that
-  gates active testing. Validates transport-specific fields.
+  gates active testing, and `allow_active_tools`, the only tools active checks
+  may call. Validates transport-specific fields.
 - `Finding` — one observation: severity, confidence, category, CWE, evidence,
   remediation, references, location. Evidence blobs are truncated so reports
   stay bounded.
 - `CheckResult` / `ScanResult` — per-check and per-scan aggregates with timing,
   errors, skip reasons, and severity rollups.
+- `ToolCall` — one entry of the call trace (`ScanResult.tool_calls`): a call
+  that was sent (or planned, in a dry run), or a tool that was refused and why.
 
 `Severity` is rank-ordered (info < low < medium < high < critical) with
 explicit comparison operators, because it is a `str` enum and would otherwise
@@ -73,6 +76,8 @@ Each check subclasses `Check` and declares:
 - `id`, `name`, `category`, `description`
 - `active` — `True` for intrusive checks (send crafted inputs / extra
   requests). Active checks run only against authorized targets.
+- `calls_tools` or `active_requests`, for an active check — whether it calls
+  tools, or else what it sends. A dry run runs the former and quotes the latter.
 
 Checks receive a `CheckContext` (the connected client plus the already
 enumerated tools/resources/prompts, with a shared resource-content cache) and
@@ -96,13 +101,21 @@ Owns the scan lifecycle:
 Enumeration failure is fatal and recorded as a synthetic `engine.connect`
 result; a single check's failure is captured and never aborts the scan.
 
-Active checks that call tools must select them through `checks/safety.py`, the
-single filter for side-effecting tools.
+Active checks call tools through the context only: `ctx.may_call(check, tool)`
+says whether they may and records a refusal, then `ctx.call_tool(check, tool,
+arguments)` applies the same rules again, records the call and sends it. The
+rules are in `checks/safety.py`: the operator named the tool, and its metadata
+does not suggest a side effect.
+
+In a dry run the engine enumerates, replaces the client with an object that
+fails on any use, and runs the checks that call tools with a context that
+records instead of sending. The plan therefore comes from the code a scan runs.
 
 ### 5. Reporting (`mcp_sentinel.reporting`)
 
 Every output (JSON, HTML, console) is built from `ScanResult.redacted()`, a copy
-with the operator's credentials removed. New outputs must do the same.
+with the operator's credentials removed. New outputs must do the same. Console
+output of server-supplied text also goes through `_plain()` in the CLI.
 
 - `json_report` — serialized `ScanResult` plus a `summary` block; stable schema
   for CI and diffing.
