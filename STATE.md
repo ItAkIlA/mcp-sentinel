@@ -1,16 +1,15 @@
 # State of the project
 
-Snapshot of what is verified, not what is planned. Taken 2026-12-30 at commit
-`0596d07` on `feat/real-server-validation`, which starts from PR #2.
+Snapshot of what is verified, not what is planned. Taken 2026-12-31 on `main` at
+commit `d6467f7`.
 
 ## Ground truth
 
 | Fact | State |
 |---|---|
-| `origin/main` | `a0a106b`, merge of PR #2 (evidence capture plus the `excessive_permissions` fixes), after PR #1 (safety hardening) |
-| `feat/real-server-validation` | Not merged: safety filter, false-positive fixes, validation corpus |
+| `origin/main` | `d6467f7`, merge of PR #3 (validation on real servers and the fixes it led to), after PR #2 (evidence capture) and PR #1 (safety hardening) |
 | Tests | **338 passed**, run locally on Python 3.14; `ruff check .` and `mypy src` clean |
-| CI | Green on PR #2 (`990caef`), whose content is what was merged, on Python 3.12 and 3.13. For `feat/real-server-validation`, see the checks of its pull request. |
+| CI | Green on `main` (`d6467f7`), Python 3.12 and 3.13, plus the lab self-scan |
 | Validation | Six real servers: precision 57% on the first run, 97% after fixes made on those same servers. See `validation/README.md` |
 | Release | None. Version is `0.1.0`, there are no tags. |
 | PyPI | The name `mcp-sentinel` belongs to an unrelated project (Dev07-Harsh/mcp-sentinel). This project is not published; install it from source. |
