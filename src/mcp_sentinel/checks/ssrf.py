@@ -48,6 +48,8 @@ from mcp_sentinel.models import Category, Confidence, Finding, Severity
 from mcp_sentinel.registry import register
 
 _URL_PARAM = re.compile(r"(url|uri|link|endpoint|webhook|address|href|src|target|host)", re.I)
+# Seconds a fetching tool gets to call the canary back.
+_CALLBACK_WAIT = 2.0
 _FETCH_HINT = re.compile(r"(fetch|http|request|download|crawl|scrape|proxy|retrieve|get\s+url)", re.I)
 
 
@@ -156,7 +158,7 @@ class SSRFCheck(Check):
                 with contextlib.suppress(Exception):
                     ctx.call_tool(self, tool, {param: payload_url})
                 # Give async fetchers a moment to call back.
-                deadline = time.time() + 2.0
+                deadline = time.time() + _CALLBACK_WAIT
                 while time.time() < deadline and not canary.was_hit(token):
                     time.sleep(0.05)
                 if canary.was_hit(token):

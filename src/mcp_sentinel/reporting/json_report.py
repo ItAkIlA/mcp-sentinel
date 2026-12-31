@@ -7,6 +7,10 @@ or ingestion by other tooling. The schema is the serialized
 Schema 1.1 adds ``evidence_detail`` to each finding: the payload sent, the
 response field that proves it, and redacted snapshots of the JSON-RPC
 exchange(s) it came from.
+
+Schema 1.2 adds the call trace: ``result.tool_calls`` lists every tool call the
+active checks sent and every tool they were refused, and ``summary.tool_calls``
+sums it up. ``target.allow_active_tools`` is what the operator allowed.
 """
 
 from __future__ import annotations
@@ -20,7 +24,7 @@ from mcp_sentinel.models import ScanResult
 def build_report_dict(result: ScanResult) -> dict:
     result = result.redacted()
     return {
-        "schema_version": "1.1",
+        "schema_version": "1.2",
         "summary": {
             "target": result.target.name,
             "highest_severity": result.highest_severity.value if result.highest_severity else None,
@@ -31,6 +35,10 @@ def build_report_dict(result: ScanResult) -> dict:
                 cr.check_id: cr.skipped_reason
                 for cr in result.check_results
                 if cr.skipped_reason
+            },
+            "tool_calls": {
+                "per_tool": result.calls_per_tool(),
+                "not_called": result.tools_not_called(),
             },
             "errors": result.errors,
         },

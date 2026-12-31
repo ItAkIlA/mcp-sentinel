@@ -14,7 +14,7 @@ def _all_findings(report: dict) -> list[dict]:
 # --- JSON ---------------------------------------------------------------
 def test_json_schema_is_bumped_and_carries_evidence(run_scan, vuln_target):
     report = build_report_dict(run_scan(vuln_target))
-    assert report["schema_version"] == "1.1"
+    assert report["schema_version"] == "1.2"
     ssrf = next(f for f in _all_findings(report) if "SSRF confirmed" in f["title"])
     ed = ssrf["evidence_detail"]
     assert ed is not None

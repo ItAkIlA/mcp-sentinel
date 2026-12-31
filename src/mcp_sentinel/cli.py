@@ -62,6 +62,19 @@ def main(
     configure_logging("DEBUG" if verbose else "INFO")
 
 
+def _print_tool_calls(result: ScanResult) -> None:
+    """Say which tools the active checks called, and which they left untested."""
+    called = result.calls_per_tool()
+    if called:
+        listing = ", ".join(f"{_plain(tool)} x{n}" for tool, n in called.items())
+        console.print(f"\nTool calls sent: {sum(called.values())} ({listing})")
+    untested: dict[str, list[str]] = {}
+    for tool, why in result.tools_not_called().items():
+        untested.setdefault(why, []).append(_plain(tool))
+    for why, tools in untested.items():
+        console.print(f"[yellow]Not tested[/] ({why}): {', '.join(tools)}")
+
+
 def _print_summary(result: ScanResult) -> None:
     result = result.redacted()
     counts = result.severity_counts()
@@ -78,6 +91,7 @@ def _print_summary(result: ScanResult) -> None:
         style = _SEV_STYLE[f.severity.value]
         loc = f" [dim]({_plain(f.location)})[/]" if f.location else ""
         console.print(f"[{style}]{f.severity.value.upper():8}[/] {_plain(f.title)}{loc}")
+    _print_tool_calls(result)
     if result.errors:
         console.print("\n[yellow]Scan notes:[/]")
         for e in result.errors:

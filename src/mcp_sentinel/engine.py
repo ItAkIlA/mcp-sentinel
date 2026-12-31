@@ -16,6 +16,7 @@ failures are captured and isolated so one broken check cannot abort a scan.
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from datetime import UTC, datetime
 
 from mcp_sentinel import __version__
@@ -23,7 +24,7 @@ from mcp_sentinel.checks.base import Check, CheckContext
 from mcp_sentinel.logging import get_logger
 from mcp_sentinel.mcp.client import HTTPClient, StdioClient
 from mcp_sentinel.mcp.types import MCPError
-from mcp_sentinel.models import CallStatus, CheckResult, Refusal, ScanResult, Target, Transport
+from mcp_sentinel.models import CallStatus, CheckResult, ScanResult, Target, Transport
 
 log = get_logger("engine")
 
@@ -49,13 +50,8 @@ def _nothing_called(ctx: CheckContext, check: Check) -> str | None:
     trace = [c for c in ctx.tool_calls if c.check_id == check.id]
     if not trace or any(c.status is not CallStatus.REFUSED for c in trace):
         return None
-    waiting = sum(c.refusal is Refusal.NOT_ALLOWED for c in trace)
-    parts = []
-    if waiting:
-        parts.append(f"{waiting} not named with --allow-active-tool")
-    if waiting < len(trace):
-        parts.append(f"{len(trace) - waiting} refused by the safety filter")
-    return f"no tool called: {', '.join(parts)}"
+    reasons = Counter(c.refusal.explanation for c in trace if c.refusal)
+    return "no tool called: " + ", ".join(f"{n} {why}" for why, n in sorted(reasons.items()))
 
 
 class Engine:

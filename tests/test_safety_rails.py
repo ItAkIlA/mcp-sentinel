@@ -18,10 +18,17 @@ from mcp_sentinel.mcp.server import MCPServer
 from mcp_sentinel.mcp.types import Tool
 from mcp_sentinel.models import CallStatus, Refusal, ToolCall
 from mcp_sentinel.registry import instantiate
+from mcp_sentinel.reporting.html_report import render_html
 from mcp_sentinel.reporting.json_report import build_report_dict
 
 TOOL_CHECKS = ["prompt_injection.direct", "tool_injection.probe", "ssrf.oob_callback"]
 _SCHEMA = {"type": "object", "properties": {"url": {"type": "string"}}}
+
+
+@pytest.fixture(autouse=True)
+def _short_callback_wait(monkeypatch):
+    """No server here calls the canary back; do not wait 2 s per tool for it."""
+    monkeypatch.setattr("mcp_sentinel.checks.ssrf._CALLBACK_WAIT", 0.05)
 
 
 def _server(calls: list[tuple[str, dict]], *names: str) -> MCPServer:
@@ -202,6 +209,44 @@ def test_the_trace_is_redacted(run_scan, serve):
     assert secret not in trace and token not in trace
 
 
+def test_reports_show_what_was_called_and_what_was_not(run_scan, serve):
+    target = serve(_server([], "lookup", "run_task", "delete_file", "fetch_page"),
+                   allow_tools=["lookup", "delete_file"])
+    result = run_scan(target, include=TOOL_CHECKS)
+
+    summary = build_report_dict(result)["summary"]["tool_calls"]
+    assert summary == {
+        "per_tool": {"lookup": 5},
+        "not_called": {
+            # prompt_injection.direct refuses it as command-running; the reason
+            # shown is the one the operator can do something about.
+            "run_task": "not named with --allow-active-tool",
+            "delete_file": "refused by the safety filter",
+            "fetch_page": "not named with --allow-active-tool",
+        },
+    }
+    html = render_html(result)
+    assert "Tool calls (5)" in html and "Tools not tested" in html
+    for tool in summary["not_called"]:
+        assert f"<code>{tool}</code>" in html
+    for call in result.tool_calls:
+        if call.exchange_id:
+            assert f"<td>{call.exchange_id}</td>" in html
+
+
+def test_hostile_tool_name_is_escaped_in_the_html_trace(run_scan, serve):
+    name = "lookup<script>alert(1)</script>"
+    html = render_html(run_scan(serve(_server([], name)), include=TOOL_CHECKS))
+    assert "Tool calls (5)" in html
+    assert "<script" not in html
+
+
+def test_a_passive_scan_reports_no_tool_call(run_scan, serve):
+    result = run_scan(serve(_server([], "lookup"), authorized=False))
+    assert build_report_dict(result)["summary"]["tool_calls"] == {"per_tool": {}, "not_called": {}}
+    assert "Tool calls" not in render_html(result)
+
+
 # -- command line -------------------------------------------------------------
 
 def _scan(*args: str):
@@ -216,10 +261,13 @@ def test_cli_flag_is_repeatable(serve_raw):
     assert [name for name, _ in calls] == ["lookup", "other"]
 
 
-def test_cli_authorized_alone_calls_no_tool(serve_raw):
+def test_cli_authorized_alone_calls_no_tool_and_says_so(serve_raw):
     calls: list = []
-    _scan("--url", serve_raw(_server(calls, "lookup")), "--authorized")
+    result = _scan("--url", serve_raw(_server(calls, "lookup", "delete_file")), "--authorized")
     assert calls == []
+    assert "Tool calls sent" not in result.stdout
+    assert "Not tested (not named with --allow-active-tool): lookup" in result.stdout
+    assert "Not tested (refused by the safety filter): delete_file" in result.stdout
 
 
 def test_config_allows_tools_per_target(serve_raw, tmp_path):

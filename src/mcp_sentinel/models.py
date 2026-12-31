@@ -11,6 +11,7 @@ from __future__ import annotations
 import enum
 import re
 import urllib.parse
+from collections import Counter
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -372,6 +373,14 @@ class Refusal(str, enum.Enum):
     RUNS_COMMANDS = "runs-commands"
     NOT_ALLOWED = "not-allowed"
 
+    @property
+    def explanation(self) -> str:
+        if self is Refusal.NOT_AUTHORIZED:
+            return "target not authorized"
+        if self is Refusal.NOT_ALLOWED:
+            return "not named with --allow-active-tool"
+        return "refused by the safety filter"
+
 
 class ToolCall(BaseModel):
     """One entry of the call trace: a tool call that was sent, or a tool refused.
@@ -463,6 +472,23 @@ class ScanResult(BaseModel):
         for cr in self.check_results:
             out.extend(cr.findings)
         return out
+
+    def calls_per_tool(self) -> dict[str, int]:
+        """How many calls each tool got from the active checks."""
+        return dict(Counter(c.tool for c in self.tool_calls
+                            if c.status is not CallStatus.REFUSED))
+
+    def tools_not_called(self) -> dict[str, str]:
+        """Tools an active check had a use for but none could call, and why."""
+        called = self.calls_per_tool()
+        why: dict[str, str] = {}
+        for c in self.tool_calls:
+            if c.refusal is None or c.tool in called:
+                continue
+            # Several checks may refuse one tool: keep the reason the operator can act on.
+            if c.tool not in why or c.refusal is Refusal.NOT_ALLOWED:
+                why[c.tool] = c.refusal.explanation
+        return why
 
     def findings_by_severity(self) -> dict[Severity, list[Finding]]:
         buckets: dict[Severity, list[Finding]] = {s: [] for s in Severity}
